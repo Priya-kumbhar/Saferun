@@ -101,7 +101,31 @@ calls the API (**chosen**).
 A later correction to recovery: a call that ends `unknown` replaces a `failed` that recovery
 wrote while the call was still running.
 
-## Known limits after Phase 5
+## Assistant rules (Phase 6)
+| Rule | Reason |
+|---|---|
+| Three operations only; no approve, reject or new arguments | a wrong model cannot invent actions |
+| Code checks each plan against the run | invalid ideas never reach a person as valid |
+| Only an approver can run a plan, once | the model never acts |
+| A plan for a changed run is refused | the person approved a different situation |
+| The model gets step names, tools, statuses and counts only | customer data stays private |
+| No model, or a bad answer: plain rules | the feature always works |
+
+Approaches: a model that calls tools itself (no human check), a model that writes free text only
+(nothing can be executed safely), or a model that picks from checked operations (**chosen**).
+
+**Prompt injection:** step names come from the agent and reach the model. A hostile name could
+steer the explanation or the choice. It cannot add operations, and a person still decides.
+
+## Known limits after Phase 6
+- The explanation is model-written and can be wrong. Check the facts in `GET /actions`.
+- No real model has been scored yet.
+- The 13 evaluation cases are small and written by the same hand as the rules.
+- `recover` is global: it may also settle other runs.
+- A server crash while executing leaves the plan `executing`; draft a new one.
+- A public demo with a model key lets any visitor use your quota. Leave the model unset there.
+
+## Known limits after Phase 5 (history)
 - **An agent that picks a new `step_id` for a repeat causes a duplicate.** The instructions ask it
   not to; nothing can force it.
 - Only the three fake tools. SafeRun does not yet wrap other MCP servers' tools.

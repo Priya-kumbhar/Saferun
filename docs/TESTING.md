@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 125: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 148: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -201,6 +201,27 @@ id (2).
 `background_job_reconciles_without_being_asked` failed about once in six runs. Rerunning until it
 passed would have hidden a real race. Find why a test is flaky, write a test that fails every
 time for that reason, then fix the code.
+
+### Assistant (`tests/test_assistant.py`)
+| # | Test | Expected |
+|---|---|---|
+| G1 | drafting_a_plan_changes_nothing | no charge |
+| G2 | an_approved_plan_runs_once | 1 charge |
+| G3 | simultaneous_approvals_execute_one_time | 1 charge |
+| G4 | a_rejected_plan_never_runs | refused |
+| G5 | a_plan_for_a_run_that_has_changed_is_refused | `stale` |
+| G6 | lost_reply_is_planned_as_recover_not_retry | 1 charge |
+| G7 | when_retries_are_used_up_the_plan_is_to_undo | release |
+| G8 | execution_stops_at_the_first_problem | `failed` |
+| G9 | a_good_model_answer_is_used | model's plan |
+| G10 | a_bad_model_answer_falls_back_to_the_rules (10 answers) | rules plan |
+| G11 | the_model_never_sees_arguments_or_results | absent |
+| G12 | a_missing_run_has_no_plan | error |
+| G13 | only_a_person_can_use_plans_through_the_api | 403, 409, 404 |
+| G14 | the_evaluation_scores_valid_and_acceptable_answers | scores |
+
+Deliberately broken rules (all caught): model plan not checked (5 tests failed), a plan decided
+twice (4), stale plans run (1), execution continues after a failure (1), agents approve plans (1).
 
 ## How to design a test scenario
 

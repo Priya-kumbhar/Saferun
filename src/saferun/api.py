@@ -11,6 +11,13 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
+from saferun.assistant import (
+    Assistant,
+    LLMPlanner,
+    PlanNotFound,
+    PlanNotOpen,
+    PlanStale,
+)
 from saferun.db import create_session_factory
 from saferun.policy import Policy
 from saferun.security import DEMO_KEYS, Client, RateLimiter, find_client, load_clients
@@ -48,6 +55,9 @@ then approve it with the approver key at <code>POST /actions/{{action_id}}/appro
 <code>payment</code> with the same <code>run_id</code>, then call
 <code>POST /runs/{{run_id}}/undo</code>. The payment is refunded first, then the reservation
 released. <code>/demo/world</code> shows both.</p>
+<h2>Recovery plans</h2>
+<p>With the approver key, <code>POST /runs/{{run_id}}/plan</code> explains a run and proposes what
+to do. Nothing happens until <code>POST /plans/{{plan_id}}/approve</code>.</p>
 <h2>Recovery</h2>
 <p>Lost responses are checked with the payment tool automatically after about 30 seconds, or run
 <code>POST /recover</code>. A request that certainly failed runs again when you resend it.</p>
@@ -83,12 +93,14 @@ def create_app(
     api_keys: str | None = None,
     rate_limit: int = 60,
     policy: Policy | None = None,
+    llm: LLMPlanner | None = None,
 ) -> FastAPI:
     clients = load_clients(api_keys, demo)
     limiter = RateLimiter(rate_limit)
     sessions = create_session_factory(database_url)
     world = FakeWorld(DatabaseStore(sessions))
     service = ActionService(sessions, build_registry(world), policy)
+    assistant = Assistant(service, sessions, llm, stale_after)
     key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
     def allow(*roles: str):
@@ -129,7 +141,7 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="SafeRun", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="SafeRun", version="0.6.0", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home() -> str:
@@ -179,6 +191,30 @@ def create_app(
             return service.undo_run(run_id, client=owner_filter(caller))
         except RunNotFound as exc:
             raise HTTPException(404, "run not found") from exc
+
+    def planned(action) -> dict:
+        try:
+            return action()
+        except (RunNotFound, PlanNotFound) as exc:
+            raise HTTPException(404, "not found") from exc
+        except (PlanNotOpen, PlanStale) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/runs/{run_id}/plan")
+    def draft_plan(run_id: str, caller: Approver) -> dict:
+        return planned(lambda: assistant.draft(run_id, caller.name))
+
+    @app.get("/plans/{plan_id}")
+    def get_plan(plan_id: str, caller: Approver) -> dict:
+        return planned(lambda: assistant.get(plan_id))
+
+    @app.post("/plans/{plan_id}/approve")
+    def approve_plan(plan_id: str, caller: Approver) -> dict:
+        return planned(lambda: assistant.approve(plan_id, caller.name))
+
+    @app.post("/plans/{plan_id}/reject")
+    def reject_plan(plan_id: str, caller: Approver) -> dict:
+        return planned(lambda: assistant.reject(plan_id, caller.name))
 
     @app.post("/recover")
     def recover(caller: Approver) -> dict:

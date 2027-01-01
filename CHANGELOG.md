@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 (Phase 6, 2027-01-01)
+- `POST /runs/{run_id}/plan` explains a run and proposes recover, retry or undo steps.
+- `POST /plans/{id}/approve` or `/reject`, approver only; a plan runs once, and not if the run
+  changed after it was drafted.
+- Optional language model through any OpenAI-style endpoint; built-in rules otherwise.
+- `scenarios/eval_assistant.py` scores a planner on 13 situations.
+
 ## 0.5.0 (Phase 5, 2027-01-01)
 - MCP server (`saferun-mcp`) over stdio with `charge_payment`, `reserve_item`, `send_email`,
   `get_action` and `undo_run`. It calls the HTTP API, so the same rules apply.

@@ -27,6 +27,20 @@ fixing whatever blocked it. An agent key affects only its own actions; 404 if it
 the walk stopped. Tools: `payment` (refunded), `reservation` with `item_id` and `quantity`
 (released), `email` (cannot be undone). Fault injection also accepts `refund` and `release`.
 
+## Recovery plans (approver key only)
+| Endpoint | Purpose |
+|---|---|
+| `POST /runs/{run_id}/plan` | Draft an explanation and steps; changes nothing |
+| `GET /plans/{plan_id}` | Read a plan |
+| `POST /plans/{plan_id}/approve` | Run it once; 409 if decided or out of date |
+| `POST /plans/{plan_id}/reject` | Discard it |
+
+Steps are `recover`, `retry` (with `step_id`) or `undo_run`. `status` is `proposed`, `executing`,
+`executed`, `failed` (stopped at the first problem, see `results`), `rejected` or `stale`.
+`source` is `rules` or the model's name.
+
+Settings: `SAFERUN_LLM_URL`, `SAFERUN_LLM_MODEL`, `SAFERUN_LLM_API_KEY` (all optional).
+
 ## POST /actions
 ```json
 {"run_id": "run-1", "step_id": "step-1", "tool": "payment",

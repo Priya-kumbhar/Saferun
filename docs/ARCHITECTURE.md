@@ -21,6 +21,7 @@ models.py   tools.py
 | `policy.py` | Which actions need a person |
 | `security.py` | API keys, roles, rate limit |
 | `mcp_server.py` | MCP tools for agents; a client of the HTTP API |
+| `assistant.py` | Recovery plans: rules, optional model, checks, approval |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
 | `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |
@@ -98,3 +99,7 @@ See [DESIGN.md](DESIGN.md#known-limits-after-phase-1).
 ## Agents (Phase 5)
 
     AI agent --MCP over stdio--> saferun-mcp --HTTPS + agent key--> SafeRun API --> tools
+
+## Assistant (Phase 6)
+
+    run facts --> model or rules --> checked plan (table `plans`) --approver--> recover/retry/undo

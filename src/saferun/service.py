@@ -327,6 +327,40 @@ class ActionService:
                 session.commit()
         return settled
 
+    def run_facts(self, run_id: str) -> tuple[list[dict], bool]:
+        """A run's steps without arguments or results, and whether the run is closed."""
+        with self._sessions() as session:
+            rows = list(session.scalars(select(Action).where(Action.run_id == run_id)))
+            closed = (
+                session.scalars(select(ClosedRun.run_id).where(ClosedRun.run_id == run_id)).first()
+                is not None
+            )
+        if not rows:
+            raise RunNotFound(run_id)
+        rows.sort(key=lambda row: (row.started_seq or 0, row.created_at))
+        facts = []
+        for row in rows:
+            tool = self._registry.get(row.tool)
+            facts.append(
+                {
+                    "step_id": row.step_id,
+                    "tool": row.tool,
+                    "status": row.status,
+                    "attempts": row.attempts,
+                    "undo_status": row.undo_status,
+                    "can_undo": bool(tool and tool.undo),
+                    "can_check": bool(tool and tool.lookup),
+                }
+            )
+        return facts, closed
+
+    def retry(self, run_id: str, step_id: str) -> Outcome:
+        """Send a stored request again. The usual rules decide whether it may run."""
+        query = select(Action).where(Action.run_id == run_id, Action.step_id == step_id)
+        with self._sessions() as session:
+            row = session.scalars(query).one()
+        return self.execute(run_id, step_id, row.tool, row.args, client=row.client)
+
     def approve(self, action_id: str, approver: str) -> Outcome:
         """Let a held action run. Only the first decision counts."""
         row = self._held(action_id)

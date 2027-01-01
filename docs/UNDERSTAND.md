@@ -126,7 +126,30 @@ sometimes failed exposed it. The fix: "I don't know" from the caller beats that 
 
 Read `mcp_server.py`, then `tests/test_mcp.py`.
 
+## Phase 6: the assistant
+A junior helper looks at a problem and writes a suggestion on a note. The manager reads it and
+says yes or no. The helper cannot do anything alone, and the note can only say "check", "try
+again" or "reverse it".
+
+| Word | Meaning |
+|---|---|
+| LLM | Large language model, the program that reads and writes text |
+| Human in the loop | A person decides before anything happens |
+| Guardrail | Code that limits what a model's answer can do |
+| Prompt injection | Text in the data that tries to give the model orders |
+| Evaluation | Scoring answers on known cases instead of trusting them |
+| Baseline | A simple method the model must beat (here, the rules) |
+
+**Why have a model at all if rules work?** For three operations, rules are enough, and saying so
+is a good answer. The model's possible value is clearer explanations and messier cases. Measure
+before claiming it helps.
+
+Read `rules_plan` and `check_plan`, then `approve` in `assistant.py`.
+
 ## Interview questions
+**Can the model charge a customer?** No. It can suggest retrying a stored request, code checks
+the suggestion, and a person must approve. It cannot change the amount.
+
 **Why does the MCP server not use the database directly?** Then the key checks and approval rules
 would have to be written twice, and one copy would fall behind.
 

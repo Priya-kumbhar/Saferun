@@ -62,6 +62,25 @@ class ClosedRun(Base):
     owner: Mapped[str] = mapped_column(String(100), primary_key=True)  # "" means everyone
 
 
+class Plan(Base):
+    """A recovery plan: drafted by the assistant, run only if a person approves it."""
+
+    __tablename__ = "plans"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)
+    run_id: Mapped[str] = mapped_column(String(100), index=True)
+    status: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(100))  # "rules" or the model's name
+    explanation: Mapped[str] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSON)
+    results: Mapped[list | None] = mapped_column(JSON, default=None)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    fingerprint: Mapped[str] = mapped_column(String(64))  # the run's state when drafted
+    created_by: Mapped[str] = mapped_column(String(100))
+    decided_by: Mapped[str | None] = mapped_column(String(100), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Effect(Base):
     """What the fake payment and email providers did. It stands in for their databases."""
 
