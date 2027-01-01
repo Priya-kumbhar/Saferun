@@ -1,0 +1,14 @@
+# Render Blueprint: free web service. The database is a free Neon PostgreSQL.
+services:
+  - type: web
+    name: saferun
+    runtime: python
+    plan: free
+    buildCommand: uv sync --frozen --no-dev
+    startCommand: uv run --no-sync uvicorn saferun.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste the Neon connection string in the Render dashboard
+      - key: SAFERUN_DEMO
+        value: "true"

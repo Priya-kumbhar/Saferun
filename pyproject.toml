@@ -1,0 +1,36 @@
+[project]
+name = "saferun"
+version = "0.1.0"
+description = "A safety layer that stops AI agents from repeating real-world actions"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.170.9",
+    "psycopg[binary]>=3.3.11",
+    "sqlalchemy>=2",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[tool.vercel]
+entrypoint = "saferun.main:app"
+
+[build-system]
+requires = ["uv_build>=0.11.21,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.4",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
