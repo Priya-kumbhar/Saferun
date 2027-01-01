@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 (Phase 7, 2027-01-01)
+- Groq and Gemini support through `GROQ_API_KEY` and `GEMINI_API_KEY`, one falling back to the
+  other. Blank `.env` values use defaults. PostgreSQL works through connection poolers.
+- Every change to a run is recorded in an `events` table, in the same transaction.
+- `/dashboard`, `GET /runs` and `GET /runs/{run_id}/timeline`; agents see only their own.
+- `POST /demo/sample-run` makes an example to look at.
+- OpenTelemetry spans for requests, tool calls and undo, without arguments or results.
+
 ## 0.6.0 (Phase 6, 2027-01-01)
 - `POST /runs/{run_id}/plan` explains a run and proposes recover, retry or undo steps.
 - `POST /plans/{id}/approve` or `/reject`, approver only; a plan runs once, and not if the run

@@ -12,3 +12,7 @@ services:
         sync: false # paste the Neon connection string in the Render dashboard
       - key: SAFERUN_DEMO
         value: "true"
+      - key: GROQ_API_KEY
+        sync: false # optional; typed in the Render dashboard, never in this file
+      - key: GEMINI_API_KEY
+        sync: false

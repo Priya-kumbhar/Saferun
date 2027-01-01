@@ -3,17 +3,19 @@
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from saferun.models import Action, ClosedRun, Start
+from saferun import history
+from saferun.models import Action, ClosedRun, Event, Start
 from saferun.policy import Policy
 from saferun.tools import Tool, ToolError
+from saferun.tracing import span
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +120,15 @@ class ActionService:
         raw_args: dict,
         client: str | None = None,
     ) -> Outcome:
+        with span("saferun.execute", run_id=run_id, step_id=step_id, tool=tool_name) as current:
+            outcome = self._execute(run_id, step_id, tool_name, raw_args, client)
+            current.set_attribute("saferun.status", outcome.status)
+            current.set_attribute("saferun.replayed", outcome.replayed)
+            return outcome
+
+    def _execute(
+        self, run_id: str, step_id: str, tool_name: str, raw_args: dict, client: str | None
+    ) -> Outcome:
         tool = self._registry.get(tool_name)
         if tool is None:
             raise UnknownTool(tool_name)
@@ -148,6 +159,9 @@ class ActionService:
         with self._sessions() as session:
             session.add(row)
             try:
+                session.flush()  # a duplicate fails here
+                kind = "held" if reason else "requested"
+                history.record(session, kind, client, action=row, detail=reason)
                 session.commit()
                 if reason:
                     if self._is_closed(session, run_id, client):
@@ -165,6 +179,8 @@ class ActionService:
                         "this run_id and step_id were used for a different request"
                     ) from None
                 if not self._claim_retry(session, existing):
+                    history.record(session, "duplicate_blocked", client, action=existing)
+                    session.commit()
                     return _outcome(existing, replayed=True)
                 action_id, attempt = existing.id, existing.attempts
 
@@ -180,17 +196,21 @@ class ActionService:
             row = session.get(Action, action_id)
             row.started_seq = start.id
             closed = self._is_closed(session, row.run_id, row.client)
+            if not closed:
+                history.record(session, "started", row.client, action=row)
             session.commit()
         if closed:
             return self._refuse(action_id, "pending")
-        try:
-            result, status, error = tool.run(args, key), "succeeded", None
-        except ToolError as exc:
-            result, status, error = None, "failed", str(exc)
-        except Exception as exc:
-            # Rule 2: when we cannot tell what happened, say so. Never guess.
-            log.warning("outcome unknown for action %s: %r", action_id, exc)
-            result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
+        with span("saferun.tool", tool=tool.name, attempt=attempt) as current:
+            try:
+                result, status, error = tool.run(args, key), "succeeded", None
+            except ToolError as exc:
+                result, status, error = None, "failed", str(exc)
+            except Exception as exc:
+                # Rule 2: when we cannot tell what happened, say so. Never guess.
+                log.warning("outcome unknown for action %s: %r", action_id, exc)
+                result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
+            current.set_attribute("saferun.status", status)
         return self._record(action_id, attempt, status, result, error)
 
     def _is_closed(self, session: Session, run_id: str, client: str | None) -> bool:
@@ -201,19 +221,47 @@ class ActionService:
 
     def _refuse(self, action_id: str, expected: str) -> Outcome:
         with self._sessions() as session:
-            session.execute(
-                update(Action)
-                .where(Action.id == action_id, Action.status == expected)
-                .values(status="rejected", decision_note=UNDONE_NOTE)
+            self._change(
+                session,
+                [Action.id == action_id, Action.status == expected],
+                {"status": "rejected", "decision_note": UNDONE_NOTE},
+                "rejected",
+                "system",
+                UNDONE_NOTE,
             )
             session.commit()
         return self.get_action(action_id)
 
-    def undo_run(self, run_id: str, client: str | None = None) -> dict:
+    def _change(
+        self,
+        session: Session,
+        where: list,
+        values: dict,
+        kind: str,
+        actor: str | None = None,
+        detail: str | None = None,
+    ) -> int:
+        """Update one action and, only if it really changed, record it. The caller commits."""
+        action_id = session.scalars(select(Action.id).where(*where)).first()
+        if action_id is None:
+            return 0
+        changed = session.execute(
+            update(Action).where(Action.id == action_id, *where).values(**values)
+        ).rowcount
+        if changed:
+            row = session.get(Action, action_id, populate_existing=True)
+            history.record(session, kind, actor or row.client, action=row, detail=detail)
+        return changed
+
+    def undo_run(self, run_id: str, client: str | None = None, by: str | None = None) -> dict:
         """Reverse a run's finished steps, newest first. Safe to call again.
 
-        With a client, only that client's actions are touched.
+        With a client, only that client's actions are touched. `by` names who asked.
         """
+        with span("saferun.undo", run_id=run_id):
+            return self._undo_run(run_id, client, by or client)
+
+    def _undo_run(self, run_id: str, client: str | None, by: str | None) -> dict:
         scope = [Action.run_id == run_id]
         if client:
             scope.append(Action.client == client)
@@ -223,14 +271,15 @@ class ActionService:
             # Close first, then read: a step that starts after this is refused.
             session.add(ClosedRun(run_id=run_id, owner=client or ""))
             try:
+                session.flush()
+                history.record(session, "run_closed", by, run_id=run_id, owner=client)
                 session.commit()
             except IntegrityError:
                 session.rollback()  # closed by an earlier call
-            session.execute(
-                update(Action)
-                .where(*scope, Action.status == "awaiting_approval")
-                .values(status="rejected", decision_note=UNDONE_NOTE)
-            )
+            held = [*scope, Action.status == "awaiting_approval"]
+            rejected = {"status": "rejected", "decision_note": UNDONE_NOTE}
+            while self._change(session, held, rejected, "rejected", by, UNDONE_NOTE):
+                pass
             session.commit()
             rows = list(session.scalars(select(Action).where(*scope)))
         rows.sort(key=lambda row: (row.started_seq or 0, row.created_at), reverse=True)
@@ -246,7 +295,7 @@ class ActionService:
             if row.status != "succeeded":
                 blocked = {**_item(row), "reason": f"the step is still {row.status}"}
                 break
-            state = self._compensate(tool, row)
+            state = self._compensate(tool, row, by)
             if state != "done":
                 # Stop: undoing an older step before a newer one could break things.
                 blocked = {**_item(row), "reason": f"the undo is {state}"}
@@ -261,16 +310,18 @@ class ActionService:
             "blocked_by": blocked,
         }
 
-    def _compensate(self, tool: Tool, row: Action) -> str:
+    def _compensate(self, tool: Tool, row: Action, by: str | None) -> str:
         with self._sessions() as session:
-            claimed = session.execute(
-                update(Action)
-                .where(
+            claimed = self._change(
+                session,
+                [
                     Action.id == row.id,
                     or_(Action.undo_status.is_(None), Action.undo_status == "failed"),
-                )
-                .values(undo_status="pending", undo_error=None)
-            ).rowcount
+                ],
+                {"undo_status": "pending", "undo_error": None},
+                "undo_started",
+                by,
+            )
             session.commit()
             if not claimed:
                 return session.get(Action, row.id).undo_status
@@ -282,13 +333,16 @@ class ActionService:
             log.warning("undo outcome unknown for action %s: %r", row.id, exc)
             result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
         with self._sessions() as session:
-            session.execute(
-                update(Action)
-                .where(
+            self._change(
+                session,
+                [
                     Action.id == row.id,
                     or_(Action.undo_status.is_(None), Action.undo_status != "done"),
-                )
-                .values(undo_status=status, undo_result=result, undo_error=error)
+                ],
+                {"undo_status": status, "undo_result": result, "undo_error": error},
+                f"undo_{status}",
+                by,
+                error,
             )
             session.commit()
         return status
@@ -315,15 +369,14 @@ class ActionService:
                 log.warning("could not check undo of action %s: %r", row.id, exc)
                 continue
             with self._sessions() as session:
-                settled += session.execute(
-                    update(Action)
-                    .where(Action.id == row.id, Action.undo_status == row.undo_status)
-                    .values(
-                        undo_status="failed" if found is None else "done",
-                        undo_result=found,
-                        undo_error=None,
-                    )
-                ).rowcount
+                state = "failed" if found is None else "done"
+                settled += self._change(
+                    session,
+                    [Action.id == row.id, Action.undo_status == row.undo_status],
+                    {"undo_status": state, "undo_result": found, "undo_error": None},
+                    f"undo_{state}",
+                    "recovery",
+                )
                 session.commit()
         return settled
 
@@ -368,12 +421,19 @@ class ActionService:
         if tool is None:
             raise UnknownTool(row.tool)
         args = tool.args_model.model_validate(row.args)
-        self._decide(action_id, status="pending", decided_by=approver)
+        self._decide(action_id, "approved", approver, status="pending", decided_by=approver)
         return self._run(tool, args, row.idempotency_key, action_id, row.attempts)
 
     def reject(self, action_id: str, approver: str, note: str | None = None) -> Outcome:
         self._held(action_id)
-        self._decide(action_id, status="rejected", decided_by=approver, decision_note=note)
+        self._decide(
+            action_id,
+            "rejected",
+            approver,
+            status="rejected",
+            decided_by=approver,
+            decision_note=note,
+        )
         return self.get_action(action_id)
 
     def _held(self, action_id: str) -> Action:
@@ -383,14 +443,17 @@ class ActionService:
             raise ActionNotFound(action_id)
         return row
 
-    def _decide(self, action_id: str, **values: str | None) -> None:
+    def _decide(self, action_id: str, kind: str, actor: str, **values: str | None) -> None:
         """Rule 5: move out of awaiting_approval exactly once, even if two people click."""
         with self._sessions() as session:
-            changed = session.execute(
-                update(Action)
-                .where(Action.id == action_id, Action.status == "awaiting_approval")
-                .values(**values)
-            ).rowcount
+            changed = self._change(
+                session,
+                [Action.id == action_id, Action.status == "awaiting_approval"],
+                values,
+                kind,
+                actor,
+                values.get("decision_note"),
+            )
             session.commit()
         if changed != 1:
             raise NotAwaitingApproval("this action is not waiting for approval")
@@ -408,6 +471,8 @@ class ActionService:
             )
             .values(status="pending", attempts=existing.attempts + 1, error=None)
         ).rowcount
+        if claimed:
+            history.record(session, "retry", existing.client, action=existing)
         session.commit()
         session.refresh(existing)
         return claimed == 1
@@ -424,10 +489,12 @@ class ActionService:
             replaceable = ["pending", "unknown"] + (["failed"] if status == "unknown" else [])
             allowed = [Action.attempts == attempt, Action.status.in_(replaceable)]
         with self._sessions() as session:
-            session.execute(
-                update(Action)
-                .where(Action.id == action_id, *allowed)
-                .values(status=status, result=result, error=error)
+            self._change(
+                session,
+                [Action.id == action_id, *allowed],
+                {"status": status, "result": result, "error": error},
+                status,
+                detail=error,
             )
             session.commit()
             return _outcome(session.get(Action, action_id))
@@ -457,15 +524,20 @@ class ActionService:
             status, result, error = self._ask_provider(row)
             with self._sessions() as session:
                 # Change the row only if nobody else has since we read it.
-                changed = session.execute(
-                    update(Action)
-                    .where(
-                        Action.id == row.id,
-                        Action.status == row.status,
-                        Action.attempts == row.attempts,
+                unchanged_since_read = [
+                    Action.id == row.id,
+                    Action.status == row.status,
+                    Action.attempts == row.attempts,
+                ]
+                values = {"status": status, "result": result, "error": error}
+                if status == row.status:  # still unknown: nothing new to write down
+                    changed = session.execute(
+                        update(Action).where(*unchanged_since_read).values(**values)
+                    ).rowcount
+                else:
+                    changed = self._change(
+                        session, unchanged_since_read, values, status, "recovery", error
                     )
-                    .values(status=status, result=result, error=error)
-                ).rowcount
                 session.commit()
             report[status] += changed
         return report
@@ -482,6 +554,53 @@ class ActionService:
         if found is None:
             return "failed", None, "reconciled: the tool has no record of this action"
         return "succeeded", found, None
+
+    def list_runs(self, client: str | None = None, limit: int = 50) -> list[dict]:
+        """Newest runs first, with how many actions are in each state."""
+        owned = [Action.client == client] if client else []
+        latest = func.max(Action.updated_at)
+        with self._sessions() as session:
+            runs = session.execute(
+                select(Action.run_id, latest)
+                .where(*owned)
+                .group_by(Action.run_id)
+                .order_by(latest.desc())
+                .limit(limit)
+            ).all()
+            counts = session.execute(
+                select(Action.run_id, Action.status, func.count())
+                .where(Action.run_id.in_([run_id for run_id, _ in runs]), *owned)
+                .group_by(Action.run_id, Action.status)
+            ).all()
+        found = []
+        for run_id, updated in runs:
+            statuses = {status: number for run, status, number in counts if run == run_id}
+            found.append(
+                {
+                    "run_id": run_id,
+                    "actions": sum(statuses.values()),
+                    "statuses": statuses,
+                    "updated_at": updated.isoformat(),
+                }
+            )
+        return found
+
+    def timeline(self, run_id: str, client: str | None = None) -> dict:
+        """A run's actions now, and everything that happened to them."""
+        actions = select(Action).where(Action.run_id == run_id).order_by(Action.created_at)
+        events = select(Event).where(Event.run_id == run_id).order_by(Event.id)
+        if client:
+            actions = actions.where(Action.client == client)
+            events = events.where(Event.client == client)
+        with self._sessions() as session:
+            rows = list(session.scalars(actions))
+            if not rows:
+                raise RunNotFound(run_id)
+            return {
+                "run_id": run_id,
+                "actions": [asdict(_outcome(row)) for row in rows],
+                "events": [history.view(event) for event in session.scalars(events)],
+            }
 
     def get_action(self, action_id: str) -> Outcome | None:
         with self._sessions() as session:

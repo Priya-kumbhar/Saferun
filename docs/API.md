@@ -27,6 +27,18 @@ fixing whatever blocked it. An agent key affects only its own actions; 404 if it
 the walk stopped. Tools: `payment` (refunded), `reservation` with `item_id` and `quantity`
 (released), `email` (cannot be undone). Fault injection also accepts `refund` and `release`.
 
+## Runs and history
+| Endpoint | Purpose |
+|---|---|
+| `GET /dashboard` | Web page; enter a key to view runs |
+| `GET /runs` | Latest 50 runs with counts per status |
+| `GET /runs/{run_id}/timeline` | Actions and events of one run |
+| `POST /demo/sample-run` | Demo only: create an example run |
+
+An agent key sees only its own actions and events. Plan events are visible to approvers.
+
+Settings: `SAFERUN_TRACE_CONSOLE=true` prints spans; `OTEL_EXPORTER_OTLP_ENDPOINT` sends them.
+
 ## Recovery plans (approver key only)
 | Endpoint | Purpose |
 |---|---|
@@ -39,7 +51,9 @@ Steps are `recover`, `retry` (with `step_id`) or `undo_run`. `status` is `propos
 `executed`, `failed` (stopped at the first problem, see `results`), `rejected` or `stale`.
 `source` is `rules` or the model's name.
 
-Settings: `SAFERUN_LLM_URL`, `SAFERUN_LLM_MODEL`, `SAFERUN_LLM_API_KEY` (all optional).
+Model settings (all optional): `GROQ_API_KEY`, `GEMINI_API_KEY`, `SAFERUN_LLM_PROVIDER` (`groq` or
+`gemini`, asked first), `GROQ_MODEL`, `GEMINI_MODEL`. Or a custom endpoint with
+`SAFERUN_LLM_URL`, `SAFERUN_LLM_MODEL`, `SAFERUN_LLM_API_KEY`.
 
 ## POST /actions
 ```json

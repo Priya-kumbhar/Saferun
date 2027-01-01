@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 148: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 171: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -222,6 +222,32 @@ time for that reason, then fix the code.
 
 Deliberately broken rules (all caught): model plan not checked (5 tests failed), a plan decided
 twice (4), stale plans run (1), execution continues after a failure (1), agents approve plans (1).
+
+### History, dashboard and tracing (`tests/test_timeline.py`)
+| # | Test | Expected |
+|---|---|---|
+| H1 | a_successful_action_tells_its_story | requested, started, succeeded |
+| H2 | a_blocked_duplicate_is_visible | `duplicate_blocked` |
+| H3 | approval_shows_who_decided | approver named |
+| H4 | only_a_change_that_happens_is_recorded | no false events |
+| H5 | lost_reply_and_recovery_are_recorded | by `recovery` |
+| H6 | retry_and_undo_are_recorded | in order |
+| H7 | plans_are_recorded | drafted, approved, executed |
+| H8 | history_holds_no_arguments_or_results | absent |
+| H9 | each_caller_sees_only_what_they_may | 401, 404 |
+| H10 | in_a_shared_run_an_agent_sees_only_its_own_events | own only |
+| H11 | the_run_list_summarises_states | counts |
+| H12 | the_dashboard_cannot_run_injected_script | strict policy |
+| H13 | a_demo_visitor_can_create_something_to_look_at | demo only |
+| H14 | actions_are_traced_without_their_contents | spans linked |
+
+Deliberately broken rules (all caught): agents see others' events (1 test failed), agents list
+others' runs (1), duplicates not recorded (2), inline script allowed (1), arguments on spans (1).
+
+### Settings (`tests/test_settings.py`)
+Nine tests: no key means rules; each key turns on its own provider and goes nowhere else; order
+and model names can be changed; a failed provider falls back to the next; blank `.env` values use
+defaults; PostgreSQL works through a pooler.
 
 ## How to design a test scenario
 

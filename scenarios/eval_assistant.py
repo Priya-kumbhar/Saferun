@@ -1,12 +1,12 @@
 """Score a planner on labelled situations: is its plan allowed, and is it a sensible one?
 
 Run: uv run python -m scenarios.eval_assistant
-Set SAFERUN_LLM_URL and SAFERUN_LLM_MODEL (and SAFERUN_LLM_API_KEY) to score a model.
+With keys in .env: uv run --env-file .env python -m scenarios.eval_assistant
 """
 
 import os
 
-from saferun.assistant import LLMPlanner, planner_from_settings, rules_plan
+from saferun.assistant import LLMPlanner, planners_from_env, rules_plan
 
 
 def _fact(step_id, status, attempts=1, tool="payment", undo=None):
@@ -69,17 +69,14 @@ def evaluate(llm: LLMPlanner | None) -> dict:
 
 
 def main() -> None:
-    llm = planner_from_settings(
-        os.getenv("SAFERUN_LLM_URL", ""),
-        os.getenv("SAFERUN_LLM_MODEL", ""),
-        os.getenv("SAFERUN_LLM_API_KEY", ""),
-    )
-    report = evaluate(llm)
-    print("planner:", llm.model if llm else "rules (no model configured)")
-    for name in ("cases", "valid", "acceptable"):
-        print(f"{name:<12}{report[name]:>4}")
-    for miss in report["misses"]:
-        print("  miss -", miss)
+    # Score every configured model; with none, score the built-in rules.
+    for llm in planners_from_env(os.environ) or [None]:
+        report = evaluate(llm)
+        print("planner:", llm.model if llm else "rules (no model configured)")
+        for name in ("cases", "valid", "acceptable"):
+            print(f"{name:<12}{report[name]:>4}")
+        for miss in report["misses"]:
+            print("  miss -", miss)
 
 
 if __name__ == "__main__":

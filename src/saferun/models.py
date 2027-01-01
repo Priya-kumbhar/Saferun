@@ -81,6 +81,24 @@ class Plan(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Event(Base):
+    """One line of a run's history. Rows are only ever added."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # also the order
+    run_id: Mapped[str] = mapped_column(String(100), index=True)
+    action_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    step_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    tool: Mapped[str | None] = mapped_column(String(50), default=None)
+    client: Mapped[str | None] = mapped_column(String(100), default=None)  # whose action
+    kind: Mapped[str] = mapped_column(String(30))
+    actor: Mapped[str] = mapped_column(String(100))  # who or what caused it
+    detail: Mapped[str | None] = mapped_column(Text, default=None)
+    trace_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Effect(Base):
     """What the fake payment and email providers did. It stands in for their databases."""
 

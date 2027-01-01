@@ -10,7 +10,7 @@ uv sync
 ```powershell
 uv run pytest -v
 ```
-Expected last line: `148 passed`.
+Expected last line: `171 passed`.
 
 ## 2. Start the server (window 1)
 ```powershell
@@ -54,28 +54,27 @@ uv run python -m scenarios.eval_assistant
 Expected: `rules`, 13 cases, 13 valid, 13 acceptable. The cases were written alongside the rules,
 so this only shows the rules do what was intended. The score means something for a model.
 
-## 8. Optional: use a real model
-Stop the server. Set three values, then run step 7 again and restart the server.
+## 8. Optional: use Groq or Gemini
+Open `.env` in the project folder and paste a key after `GROQ_API_KEY=`, `GEMINI_API_KEY=` or
+both. Where to get them: [DEPLOYMENT.md](DEPLOYMENT.md#step-3-get-the-model-keys-optional).
+With both, Groq is asked first and Gemini if Groq fails.
 
-| Provider | `SAFERUN_LLM_URL` | Cost and privacy |
-|---|---|---|
-| [Ollama](https://ollama.com) (on your computer) | `http://localhost:11434/v1` | free, nothing leaves your machine; needs a download of some gigabytes |
-| [Groq](https://console.groq.com/docs/rate-limits) | `https://api.groq.com/openai/v1` | free tier with limits; run data is sent to Groq |
-| [Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai/` | free tier with limits; run data is sent to Google |
-
-Model names and free limits change often, so copy a current name from the provider's page. No
-real provider has been tried with this code yet.
-
+Stop the server, then score your providers:
 ```powershell
-$env:SAFERUN_LLM_URL = "http://localhost:11434/v1"; $env:SAFERUN_LLM_MODEL = "<model name>"
+uv run --env-file .env python -m scenarios.eval_assistant
 ```
-For Groq or Gemini also set `$env:SAFERUN_LLM_API_KEY`. Type the key yourself and never commit it.
+Start the server with the same file:
+```powershell
+uv run uvicorn saferun.main:app --port 8000 --env-file .env
+```
+A plan's `source` shows the model that answered. If it says `rules`, `note` says why. No real
+provider has been tried with this code yet.
 
-A plan's `source` shows the model's name when its answer was used. If it says `rules`, `note`
-says why.
+For a model on your own computer instead, set `SAFERUN_LLM_URL` and `SAFERUN_LLM_MODEL` (Ollama:
+`http://localhost:11434/v1`).
 
 ## Done when
-- [ ] 148 tests pass
+- [ ] 171 tests pass
 - [ ] Drafting a plan changes nothing
 - [ ] Only the approver can run a plan, and only once
 - [ ] You can explain why the model cannot do harm by itself

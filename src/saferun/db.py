@@ -37,9 +37,16 @@ def _upgrade(engine: Engine) -> None:
                 connection.execute(text(f"ALTER TABLE actions ADD COLUMN {name} {definition}"))
 
 
+def engine_options(url: str) -> dict:
+    if url.startswith("sqlite"):
+        return {"connect_args": {"check_same_thread": False}}
+    # Connection poolers (Neon's default) can break server-side prepared statements.
+    return {"connect_args": {"prepare_threshold": None}}
+
+
 def create_session_factory(url: str) -> sessionmaker[Session]:
     url = normalize_url(url)
-    options = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+    options = engine_options(url)
     # pool_pre_ping replaces connections that a sleeping hosted database has dropped.
     engine = create_engine(url, pool_pre_ping=True, **options)
     Base.metadata.create_all(engine)

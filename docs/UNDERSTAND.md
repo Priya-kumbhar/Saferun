@@ -146,7 +146,30 @@ before claiming it helps.
 
 Read `rules_plan` and `check_plan`, then `approve` in `assistant.py`.
 
+## Phase 7: history, dashboard and traces
+A ship keeps a logbook: every event, in order, with who did it. SafeRun keeps one per run. The
+dashboard is the page where you read it. A trace is a stopwatch for one request, showing how long
+each part took.
+
+| Word | Meaning |
+|---|---|
+| Event log | A list that is only added to |
+| Audit trail | A record of who did what and when |
+| Transaction | Changes saved all together or not at all |
+| Span, trace | One timed piece of work, and the pieces of one request |
+| OpenTelemetry | A common standard for sending traces |
+| XSS | Text that a web page wrongly runs as code |
+| Content security policy | A rule telling the browser which scripts may run |
+
+**Why not just use log files?** A crash between saving the change and writing the log would leave
+them disagreeing. Saving both in one transaction prevents that.
+
+Read `history.py`, then `_change` in `service.py`, then `static/dashboard.js`.
+
 ## Interview questions
+**How do you know the history is complete?** Every status change goes through one function that
+records an event only when a row really changed.
+
 **Can the model charge a customer?** No. It can suggest retrying a stored request, code checks
 the suggestion, and a person must approve. It cannot change the amount.
 

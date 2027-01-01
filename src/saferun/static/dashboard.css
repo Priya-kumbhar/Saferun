@@ -1,0 +1,12 @@
+body { font: 15px/1.5 system-ui, sans-serif; margin: 1.5rem; color: #1c2430; }
+input, button { font: inherit; padding: .3rem .6rem; }
+main { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+nav { display: flex; flex-direction: column; gap: .4rem; min-width: 14rem; }
+nav button { text-align: left; cursor: pointer; }
+nav small { display: block; color: #5b6575; }
+section { flex: 1; min-width: 20rem; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .25rem .6rem; border-bottom: 1px solid #dde2ea; }
+.succeeded, .undo_done, .plan_executed { color: #146c2e; }
+.failed, .rejected, .undo_failed, .plan_failed { color: #b3261e; }
+.unknown, .undo_unknown, .held, .awaiting_approval, .duplicate_blocked { color: #8a5300; }

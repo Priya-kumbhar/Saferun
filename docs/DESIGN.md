@@ -117,7 +117,31 @@ Approaches: a model that calls tools itself (no human check), a model that write
 **Prompt injection:** step names come from the agent and reach the model. A hostile name could
 steer the explanation or the choice. It cannot add operations, and a person still decides.
 
-## Known limits after Phase 6
+## History and tracing rules (Phase 7)
+| Rule | Reason |
+|---|---|
+| An event is written in the same transaction as its change | history cannot disagree with state |
+| Events are only added; a change that did not happen writes nothing | trustworthy record |
+| No arguments or results in events or spans | customer data stays in one place |
+| Agents see only their own events | same rule as for actions |
+| The dashboard writes text, never HTML, under a strict content security policy | run ids come from agents |
+
+Approaches: rebuild history from application logs (easy to lose, not transactional), database
+triggers (differ between SQLite and PostgreSQL), or an event table written by the code
+(**chosen**).
+
+History answers "what happened to this run?" and is kept. Traces answer "where did the time go in
+this request?" and are for operating the service.
+
+## Known limits after Phase 7
+- Runs created before 0.7.0 have no events.
+- Events can be edited by someone with database access; they are not tamper-proof.
+- Events are never deleted, so the table grows.
+- The dashboard only reads: approve and undo through the API. It does not refresh by itself.
+- Error text appears in event details; a real tool could put data in an error message.
+- Spans were checked on the console, not against a real collector.
+
+## Known limits after Phase 6 (history)
 - The explanation is model-written and can be wrong. Check the facts in `GET /actions`.
 - No real model has been scored yet.
 - The 13 evaluation cases are small and written by the same hand as the rules.

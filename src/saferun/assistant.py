@@ -6,6 +6,7 @@ or results, and when its answer is unusable the plain rules below are used inste
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
+from saferun import history
 from saferun.models import Plan
 from saferun.service import MAX_ATTEMPTS, ActionService, _digest
 
@@ -30,6 +32,16 @@ Allowed operations:
 Rules: settle unknown or pending steps before anything else. Prefer retrying over undoing while
 attempts remain. Never combine retry with undo_run. Use an empty list if nothing should be done.
 """.replace("MAX", str(MAX_ATTEMPTS))
+
+
+# OpenAI-style endpoints. Model names change often, so each can be overridden.
+PROVIDERS = {
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+    "gemini": (
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-3.5-flash-lite",
+    ),
+}
 
 
 class PlanNotFound(Exception):
@@ -121,6 +133,14 @@ class LLMPlanner:
         self._http = http
         self.model = model
 
+    @property
+    def url(self) -> httpx2.URL:
+        return self._http.base_url
+
+    @property
+    def authorization(self) -> str | None:
+        return self._http.headers.get("Authorization")
+
     def draft(self, facts: list[dict], closed: bool) -> Draft:
         question = json.dumps({"run_closed": closed, "steps": facts})
         response = self._http.post(
@@ -149,8 +169,32 @@ def planner_from_settings(url: str, model: str, key: str) -> LLMPlanner | None:
     if parts.scheme != "https" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
         raise ValueError("SAFERUN_LLM_URL must use https unless the model runs on this machine")
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    http = httpx2.Client(base_url=url.rstrip("/") + "/", headers=headers, timeout=60)
+    http = httpx2.Client(base_url=url.rstrip("/") + "/", headers=headers, timeout=20)
     return LLMPlanner(http, model)
+
+
+def planners_from_env(env: Mapping[str, str]) -> list[LLMPlanner]:
+    """The models to ask, in order. A custom endpoint wins; otherwise any key that is set."""
+    value = {name: text.strip() for name, text in env.items()}
+    custom = planner_from_settings(
+        value.get("SAFERUN_LLM_URL", ""),
+        value.get("SAFERUN_LLM_MODEL", ""),
+        value.get("SAFERUN_LLM_API_KEY", ""),
+    )
+    first = value.get("SAFERUN_LLM_PROVIDER", "").lower() or "groq"
+    if first not in PROVIDERS:
+        raise ValueError(f"SAFERUN_LLM_PROVIDER must be one of: {', '.join(PROVIDERS)}")
+    if custom:
+        return [custom]
+
+    found = []
+    for name in sorted(PROVIDERS, key=lambda name: name != first):
+        key = value.get(f"{name.upper()}_API_KEY")
+        if key:
+            url, model = PROVIDERS[name]
+            model = value.get(f"{name.upper()}_MODEL") or model
+            found.append(planner_from_settings(url, model, key))
+    return found
 
 
 def _view(plan: Plan) -> dict:
@@ -172,26 +216,31 @@ class Assistant:
         self,
         service: ActionService,
         sessions: sessionmaker[Session],
-        llm: LLMPlanner | None = None,
+        llm: LLMPlanner | list[LLMPlanner] | None = None,
         stale_after: float = 30,
     ) -> None:
         self._service = service
         self._sessions = sessions
-        self._llm = llm
+        self._planners = llm if isinstance(llm, list) else [llm] if llm else []
         self._stale_after = stale_after
 
     def draft(self, run_id: str, by: str) -> dict:
         facts, closed = self._service.run_facts(run_id)
-        draft, source, note = None, "rules", None
-        if self._llm:
+        draft, source, problems = None, "rules", []
+        for planner in self._planners:
             try:
-                draft, source = self._llm.draft(facts, closed), self._llm.model
+                draft, source = planner.draft(facts, closed), planner.model
+                break
             except (InvalidPlan, ValidationError) as exc:
-                note = f"the model's plan was refused ({type(exc).__name__}); rules were used"
+                problems.append(f"{planner.model}'s plan was refused ({type(exc).__name__})")
             except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-                log.warning("model unavailable: %r", exc)
-                note = "the model could not be reached; rules were used"
-        draft = draft or rules_plan(facts, closed)
+                log.warning("model %s unavailable: %r", planner.model, exc)
+                problems.append(f"{planner.model} could not be reached")
+        if draft is None:
+            draft = rules_plan(facts, closed)
+            if problems:
+                problems.append("rules were used")
+        note = "; ".join(problems) or None
 
         plan = Plan(
             run_id=run_id,
@@ -205,6 +254,7 @@ class Assistant:
         )
         with self._sessions() as session:
             session.add(plan)
+            history.record(session, "plan_drafted", by, run_id=run_id, detail=source)
             session.commit()
             return _view(plan)
 
@@ -213,7 +263,7 @@ class Assistant:
 
     def reject(self, plan_id: str, by: str) -> dict:
         self._load(plan_id)
-        self._move(plan_id, "rejected", decided_by=by)
+        self._move(plan_id, "rejected", "plan_rejected", by, decided_by=by)
         return self.get(plan_id)
 
     def approve(self, plan_id: str, by: str) -> dict:
@@ -221,9 +271,9 @@ class Assistant:
         plan = self._load(plan_id)
         facts, closed = self._service.run_facts(plan.run_id)
         if plan.status == "proposed" and _digest([facts, closed]) != plan.fingerprint:
-            self._move(plan_id, "stale")
+            self._move(plan_id, "stale", "plan_stale", by)
             raise PlanStale("the run changed after this plan was drafted; draft a new one")
-        self._move(plan_id, "executing", decided_by=by)
+        self._move(plan_id, "executing", "plan_approved", by, decided_by=by)
 
         results, status = [], "executed"
         for step in plan.steps:
@@ -240,6 +290,7 @@ class Assistant:
             session.execute(
                 update(Plan).where(Plan.id == plan_id).values(status=status, results=results)
             )
+            history.record(session, f"plan_{status}", by, run_id=plan.run_id)
             session.commit()
         return self.get(plan_id)
 
@@ -261,7 +312,7 @@ class Assistant:
             raise PlanNotFound(plan_id)
         return plan
 
-    def _move(self, plan_id: str, status: str, **values: str) -> None:
+    def _move(self, plan_id: str, status: str, kind: str, by: str, **values: str) -> None:
         """Leave "proposed" exactly once, even if two people click."""
         with self._sessions() as session:
             changed = session.execute(
@@ -269,6 +320,9 @@ class Assistant:
                 .where(Plan.id == plan_id, Plan.status == "proposed")
                 .values(status=status, **values)
             ).rowcount
+            if changed:
+                run_id = session.get(Plan, plan_id).run_id
+                history.record(session, kind, by, run_id=run_id)
             session.commit()
         if changed != 1:
             raise PlanNotOpen("this plan is no longer waiting for a decision")

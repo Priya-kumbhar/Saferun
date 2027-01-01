@@ -60,10 +60,12 @@ Open http://127.0.0.1:8000
    none to approve. See [connecting an agent](docs/PHASE_5_CHECK.md#3-connect-an-agent).
 9. An assistant explains a run and proposes recover, retry or undo. Code checks the proposal and
    only a person can run it. A language model is optional.
+10. A dashboard at `/dashboard` shows each run's history, including blocked duplicates, and
+    requests are traced with OpenTelemetry.
 
 ## Status
 
-Phases 1 to 6 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
+Phases 1 to 7 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
 ready to guard real payments.
 
 ## Documents
@@ -74,7 +76,7 @@ ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 6](docs/PHASE_6_CHECK.md), [5](docs/PHASE_5_CHECK.md), [4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Check Phase 7](docs/PHASE_7_CHECK.md), [6](docs/PHASE_6_CHECK.md), [5](docs/PHASE_5_CHECK.md), [4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |

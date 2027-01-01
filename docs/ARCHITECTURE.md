@@ -22,6 +22,9 @@ models.py   tools.py
 | `security.py` | API keys, roles, rate limit |
 | `mcp_server.py` | MCP tools for agents; a client of the HTTP API |
 | `assistant.py` | Recovery plans: rules, optional model, checks, approval |
+| `history.py` | Writes and formats run events |
+| `tracing.py` | OpenTelemetry spans and exporters |
+| `static/` | The dashboard page, script and style |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
 | `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |
@@ -103,3 +106,8 @@ See [DESIGN.md](DESIGN.md#known-limits-after-phase-1).
 ## Assistant (Phase 6)
 
     run facts --> model or rules --> checked plan (table `plans`) --approver--> recover/retry/undo
+
+## History and tracing (Phase 7)
+
+    every change --same transaction--> events table --/runs/{id}/timeline--> dashboard
+    each request --spans--> console or OpenTelemetry collector

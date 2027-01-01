@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeRun dashboard</title>
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+<h1>SafeRun runs</h1>
+<form id="login">
+  <label for="key">API key</label>
+  <input id="key" type="password" autocomplete="off" required>
+  <button type="submit">Show runs</button>
+  <button type="button" id="sample">Create a sample run (demo)</button>
+</form>
+<p id="message" role="status"></p>
+<main>
+  <nav id="runs" aria-label="Runs"></nav>
+  <section id="timeline" aria-live="polite"></section>
+</main>
+<script src="/dashboard.js" defer></script>
+</body>
+</html>

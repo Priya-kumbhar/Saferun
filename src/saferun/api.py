@@ -4,10 +4,12 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response, Security
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
@@ -41,7 +43,8 @@ code{{background:#eef;padding:0 .3rem;border-radius:4px}}</style></head><body>
 <h1>SafeRun</h1>
 <p>A safety layer that stops AI agents from repeating real-world actions such as payments.</p>
 <h2>Try it in one minute</h2>
-<ol><li>Open the <a href="/docs">interactive API page</a>, press <b>Authorize</b> and enter the
+<ol><li>See runs and their history on the <a href="/dashboard">dashboard</a>.</li>
+<li>Open the <a href="/docs">interactive API page</a>, press <b>Authorize</b> and enter the
 agent key.</li>
 <li>In <code>POST /actions</code>, change <code>run_id</code> to something of your own, such as
 <code>my-test-42</code>. Send it twice. The second answer says <code>"replayed": true</code>.</li>
@@ -69,6 +72,14 @@ DEMO_KEY_NOTE = f"""<p>Demo keys, shared by every visitor:
 agent <code>{DEMO_KEYS["agent"]}</code>, approver <code>{DEMO_KEYS["approver"]}</code></p>"""
 
 
+STATIC = Path(__file__).parent / "static"
+# Only our own files may run or load, so injected text cannot become script.
+DASHBOARD_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
 class ActionRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=100, examples=["run-1"])
     step_id: str = Field(min_length=1, max_length=100, examples=["step-1"])
@@ -93,7 +104,7 @@ def create_app(
     api_keys: str | None = None,
     rate_limit: int = 60,
     policy: Policy | None = None,
-    llm: LLMPlanner | None = None,
+    llm: LLMPlanner | list[LLMPlanner] | None = None,
 ) -> FastAPI:
     clients = load_clients(api_keys, demo)
     limiter = RateLimiter(rate_limit)
@@ -141,7 +152,7 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="SafeRun", version="0.6.0", lifespan=lifespan)
+    app = FastAPI(title="SafeRun", version="0.7.0", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home() -> str:
@@ -188,7 +199,37 @@ def create_app(
     @app.post("/runs/{run_id}/undo")
     def undo_run(run_id: str, caller: Anyone) -> dict:
         try:
-            return service.undo_run(run_id, client=owner_filter(caller))
+            return service.undo_run(run_id, client=owner_filter(caller), by=caller.name)
+        except RunNotFound as exc:
+            raise HTTPException(404, "run not found") from exc
+
+    def dashboard_file(name: str, media_type: str) -> FileResponse:
+        headers = {
+            "Content-Security-Policy": DASHBOARD_POLICY,
+            "X-Content-Type-Options": "nosniff",
+        }
+        return FileResponse(STATIC / name, media_type=media_type, headers=headers)
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return dashboard_file("dashboard.html", "text/html")
+
+    @app.get("/dashboard.js", include_in_schema=False)
+    def dashboard_script() -> FileResponse:
+        return dashboard_file("dashboard.js", "text/javascript")
+
+    @app.get("/dashboard.css", include_in_schema=False)
+    def dashboard_style() -> FileResponse:
+        return dashboard_file("dashboard.css", "text/css")
+
+    @app.get("/runs")
+    def list_runs(caller: Anyone) -> list[dict]:
+        return service.list_runs(client=owner_filter(caller))
+
+    @app.get("/runs/{run_id}/timeline")
+    def timeline(run_id: str, caller: Anyone) -> dict:
+        try:
+            return service.timeline(run_id, client=owner_filter(caller))
         except RunNotFound as exc:
             raise HTTPException(404, "run not found") from exc
 
@@ -241,6 +282,25 @@ def create_app(
         def inject_fault(request: FaultRequest, caller: Anyone) -> dict:
             world.fail_next(request.tool, request.mode)
             return {"next_call_will_fail": request.tool, "mode": request.mode}
+
+        @app.post("/demo/sample-run")
+        def sample_run(caller: Anyone) -> dict:
+            """A short run with a lost reply, a repeat and a refusal, to look at."""
+            run_id = f"sample-{uuid4().hex[:8]}"
+            room = {"item_id": "room-7", "quantity": 1}
+            pay = {"customer_id": "sample", "amount_minor": 5000, "currency": "AED"}
+            mail = {"to": "guest@example.com", "subject": "Booked", "body": "See you"}
+
+            def step(name: str, tool: str, args: dict) -> None:
+                service.execute(run_id, name, tool, args, client=caller.name)
+
+            step("reserve", "reservation", room)
+            world.fail_next("payment", "after_effect")
+            step("charge", "payment", pay)
+            step("charge", "payment", pay)  # the repeat is blocked
+            world.fail_next("email", "before_effect")
+            step("confirm", "email", mail)
+            return {"run_id": run_id}
 
         @app.get("/demo/world")
         def outside_world() -> dict:
