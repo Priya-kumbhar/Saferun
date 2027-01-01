@@ -84,7 +84,31 @@ Approaches: undo inside the request (**chosen**: simple, the caller sees the res
 workflow queue (survives long undos, much more machinery), or a workflow engine such as Temporal
 (powerful, another service to host).
 
-## Known limits after Phase 4
+## Agent access rules (Phase 5)
+| Rule | Reason |
+|---|---|
+| The MCP server calls the HTTP API, never the database | one place enforces keys and rules |
+| No approve or reject tool | an agent must not approve itself |
+| The agent names `run_id` and `step_id` | only it knows whether this is a repeat or a new action |
+| Amounts must be whole numbers, not coerced | `50.0` meant as 50.00 must not become 0.50 |
+| Every error says whether it may have happened | a wrong "failed" invites a duplicate |
+| `https` required except on localhost | the key travels in every request |
+
+Approaches: a server using the database directly (bypasses keys), an MCP endpoint inside the web
+app (no install for the user, but needs its own authentication), or a local stdio server that
+calls the API (**chosen**).
+
+A later correction to recovery: a call that ends `unknown` replaces a `failed` that recovery
+wrote while the call was still running.
+
+## Known limits after Phase 5
+- **An agent that picks a new `step_id` for a repeat causes a duplicate.** The instructions ask it
+  not to; nothing can force it.
+- Only the three fake tools. SafeRun does not yet wrap other MCP servers' tools.
+- The MCP server runs on the agent's machine. Hosted MCP access is not offered.
+- `SAFERUN_STALE_AFTER` should still be longer than the slowest tool call.
+
+## Known limits after Phase 4 (history)
 - A refund is not time travel: the customer may already have seen the charge.
 - A run stays closed for good. Use a new `run_id`.
 - An undo blocked by an unsettled step must be called again; nothing resumes it automatically.

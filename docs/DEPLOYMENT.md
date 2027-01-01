@@ -61,6 +61,10 @@ With `SAFERUN_DEMO=true` and no `SAFERUN_API_KEYS`, the home page shows the demo
 recruiters can try it. Anyone can then submit and approve, which is fine only because the tools are
 fake. For anything else set `SAFERUN_DEMO=false` and your own `SAFERUN_API_KEYS` in the dashboard.
 
+### Connecting an agent to the hosted site
+The MCP server stays on your computer. Set `SAFERUN_URL` to your `https://` address and use an
+agent key. See [PHASE_5_CHECK.md](PHASE_5_CHECK.md#3-connect-an-agent).
+
 ### Step 4: verify the public site
 Replace the address with yours.
 ```powershell

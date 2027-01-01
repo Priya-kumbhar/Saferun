@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 108: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 125: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -174,6 +174,33 @@ Undo measurement (seed 42, 1000 runs, 288 failed): 387 charges and reservations 
 without undo, 0 with SafeRun. The 30% failure chance is chosen by the scenario, so quote the
 result as a simulation. A resume line: "Reversed all 387 orphaned charges and reservations across
 288 failed runs (1000 simulated) by building saga-style compensation in reverse order."
+
+### MCP (`tests/test_mcp.py`)
+| # | Test | Expected |
+|---|---|---|
+| A1 | the_agent_is_offered_no_way_to_approve | exactly five tools |
+| A2 | repeating_a_call_charges_once | 1 charge |
+| A3 | a_large_payment_waits_and_the_agent_is_told_not_to_resend | held |
+| A4 | a_lost_reply_tells_the_agent_to_keep_the_same_ids | `unknown` with advice |
+| A5 | unclear_amounts_and_unsafe_ids_are_refused (4 values) | error, no charge |
+| A6 | the_agent_can_check_and_undo_its_work | refund and release |
+| A7 | unreachable_saferun_says_nothing_was_sent | says so |
+| A8 | no_clear_answer_is_never_reported_as_failure (timeout, 500) | "may have happened" |
+| A9 | a_wrong_key_is_explained_without_printing_it | key absent |
+| A10 | rate_limit_says_how_long_to_wait | seconds given |
+| A11 | the_key_is_required_and_only_sent_safely | `https` enforced |
+| A12 | a_real_mcp_client_over_stdio | 1 charge through a real process |
+
+`tests/test_recovery.py` gained R21, recovery_during_a_call_cannot_hide_a_payment_that_then_happens.
+
+Deliberately broken rules (all caught): coerced amounts (2 tests failed), server error shown as a
+refusal (1), timeout shown as "nothing sent" (1), key sent over plain http (1), any text as an
+id (2).
+
+### A lesson from a flaky test
+`background_job_reconciles_without_being_asked` failed about once in six runs. Rerunning until it
+passed would have hidden a real race. Find why a test is flaky, write a test that fails every
+time for that reason, then fix the code.
 
 ## How to design a test scenario
 

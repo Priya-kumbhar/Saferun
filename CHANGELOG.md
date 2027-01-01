@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (Phase 5, 2027-01-01)
+- MCP server (`saferun-mcp`) over stdio with `charge_payment`, `reserve_item`, `send_email`,
+  `get_action` and `undo_run`. It calls the HTTP API, so the same rules apply.
+- Errors tell the agent whether the action may have happened. Plain `http` is refused for
+  remote servers.
+- **Fixed:** recovery running during a slow call could leave a performed action marked `failed`.
+  It is now marked `unknown` and reconciled.
+
 ## 0.4.0 (Phase 4, 2027-01-01)
 - `POST /runs/{run_id}/undo` reverses finished steps newest first; safe to call again.
 - New fake `reservation` tool; payments are undone by refund; email cannot be undone.

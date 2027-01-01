@@ -20,6 +20,7 @@ models.py   tools.py
 | `service.py` | Idempotency, status transitions, approvals, undo |
 | `policy.py` | Which actions need a person |
 | `security.py` | API keys, roles, rate limit |
+| `mcp_server.py` | MCP tools for agents; a client of the HTTP API |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
 | `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |
@@ -93,3 +94,7 @@ administrator editing rows. Demo mode is intentionally open; use fake tools and 
 
 ## Known limits
 See [DESIGN.md](DESIGN.md#known-limits-after-phase-1).
+
+## Agents (Phase 5)
+
+    AI agent --MCP over stdio--> saferun-mcp --HTTPS + agent key--> SafeRun API --> tools

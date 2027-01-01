@@ -385,7 +385,10 @@ class ActionService:
         if status == "succeeded":
             allowed = [Action.status != "succeeded"]
         else:
-            allowed = [Action.attempts == attempt, Action.status.in_(["pending", "unknown"])]
+            # "unknown" also replaces "failed": recovery may have asked the provider while
+            # this very call was still running, and found nothing only because it was early.
+            replaceable = ["pending", "unknown"] + (["failed"] if status == "unknown" else [])
+            allowed = [Action.attempts == attempt, Action.status.in_(replaceable)]
         with self._sessions() as session:
             session.execute(
                 update(Action)

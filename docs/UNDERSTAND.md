@@ -105,7 +105,31 @@ risky actions need approval *before* they run.
 
 Read `undo_run`, then `_compensate` in `service.py`, then `tests/test_undo.py`.
 
+## Phase 5: MCP
+MCP is a common plug shape for AI tools, like USB. Any agent that speaks it can plug in SafeRun
+without special code. SafeRun's plug offers five buttons: charge, reserve, email, check, undo.
+There is no "approve" button, because that belongs to a person.
+
+| Word | Meaning |
+|---|---|
+| MCP | Model Context Protocol, a standard way for agents to call tools |
+| MCP server | A program that offers tools (here `saferun-mcp`) |
+| MCP client | The agent app that uses them |
+| stdio | The two programs talk through their text input and output |
+
+**The weak point:** the agent chooses `step_id`. If it repeats a charge with a new name, SafeRun
+sees a new charge. SafeRun can make retries safe; it cannot read the agent's mind.
+
+**A bug worth telling in interviews:** recovery could look at a payment while it was still in
+progress, find nothing and call it `failed`, and then the payment went through. A test that
+sometimes failed exposed it. The fix: "I don't know" from the caller beats that early "no".
+
+Read `mcp_server.py`, then `tests/test_mcp.py`.
+
 ## Interview questions
+**Why does the MCP server not use the database directly?** Then the key checks and approval rules
+would have to be written twice, and one copy would fall behind.
+
 **Why newest first?** Later steps often depend on earlier ones: you charge for a room you hold.
 
 **What if the refund's reply is lost?** Same problem as a lost payment reply: mark it `unknown`,

@@ -336,3 +336,22 @@ def test_slow_fault_completes_after_its_delay():
     payment = build_registry(world)["payment"]
 
     assert payment.run(payment.args_model(**PAY), "k")["charge_id"]
+
+
+def test_recovery_during_a_call_cannot_hide_a_payment_that_then_happens(database_url, world):
+    registry = build_registry(world)
+    real = registry["payment"]
+
+    def checked_too_early(args, key):
+        service.recover(older_than=0)  # the provider has nothing yet
+        real.run(args, key)
+        raise TimeoutError("reply lost")
+
+    registry["payment"] = Tool("payment", real.args_model, checked_too_early, real.lookup)
+    service = ActionService(create_session_factory(database_url), registry)
+
+    assert pay(service).status == "unknown", "must not claim that nothing happened"
+    service.recover(older_than=0)
+
+    assert pay(service).status == "succeeded"
+    assert len(world.charges) == 1

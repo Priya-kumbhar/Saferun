@@ -56,10 +56,12 @@ Open http://127.0.0.1:8000
 6. Risky actions (by default, payments above 500.00) wait until a person with an approver key
    decides. The agent's key cannot approve.
 7. A run that fails halfway can be undone: finished steps are reversed, newest first.
+8. AI agents connect through MCP (`uv run saferun-mcp`) with tools to act, check and undo, and
+   none to approve. See [connecting an agent](docs/PHASE_5_CHECK.md#3-connect-an-agent).
 
 ## Status
 
-Phases 1 to 4 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
+Phases 1 to 5 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
 ready to guard real payments.
 
 ## Documents
@@ -70,7 +72,7 @@ ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Check Phase 5](docs/PHASE_5_CHECK.md), [4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |
