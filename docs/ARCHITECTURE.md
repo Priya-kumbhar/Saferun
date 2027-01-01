@@ -25,6 +25,7 @@ models.py   tools.py
 | `history.py` | Writes and formats run events |
 | `tracing.py` | OpenTelemetry spans and exporters |
 | `static/` | The dashboard page, script and style |
+| `db.py`, `migrations/` | Connection and Alembic schema versions |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
 | `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |

@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 171: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 179: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -248,6 +248,15 @@ others' runs (1), duplicates not recorded (2), inline script allowed (1), argume
 Nine tests: no key means rules; each key turns on its own provider and goes nowhere else; order
 and model names can be changed; a failed provider falls back to the next; blank `.env` values use
 defaults; PostgreSQL works through a pooler.
+
+### Migrations, locking and load (`tests/test_migrations.py`, `tests/test_load.py`)
+Seven tests: a new database matches the models; starting again changes nothing; an older database
+is adopted with its data; missing tables, columns and indexes are added; a writer waits for a busy
+SQLite; the load test counts every request and finds no duplicate; failures are reported.
+
+The load test and model evaluation results are in [BENCHMARK.md](BENCHMARK.md). A resume line:
+"Load-tested 1000 payments with 100 simultaneous repeats on PostgreSQL: 0 duplicate charges, about
+39 requests a second."
 
 ## How to design a test scenario
 

@@ -166,7 +166,29 @@ them disagreeing. Saving both in one transaction prevents that.
 
 Read `history.py`, then `_change` in `service.py`, then `static/dashboard.js`.
 
+## Phase 8: production polish
+When you add a room to a house, you follow a plan that starts from the house as it is. A
+**migration** is that plan for a database: each file changes it from one version to the next, so a
+database with real data is upgraded instead of rebuilt.
+
+| Word | Meaning |
+|---|---|
+| Migration | A versioned change to the database structure |
+| Load test | Sending many requests at once to find where things break |
+| Throughput | Requests handled per second |
+| p95 | 95 of 100 requests were at least this fast |
+| Latency | Waiting time, often mostly distance |
+| Write-ahead log | SQLite mode where readers do not block the writer |
+
+**Two stories for interviews.** The load test showed SQLite failing with `database is locked`
+although every unit test passed. And against a database 600 ms away, one payment took 15 seconds,
+because it needs many round trips. Put computing next to data.
+
 ## Interview questions
+**What would you change for a thousand requests a second?** PostgreSQL, fewer transactions per
+action, several server processes with the rate limit and fault state moved out of memory, and
+recovery run by one worker.
+
 **How do you know the history is complete?** Every status change goes through one function that
 records an event only when a row really changed.
 

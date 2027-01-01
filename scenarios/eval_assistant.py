@@ -4,7 +4,9 @@ Run: uv run python -m scenarios.eval_assistant
 With keys in .env: uv run --env-file .env python -m scenarios.eval_assistant
 """
 
+import argparse
 import os
+from time import sleep
 
 from saferun.assistant import LLMPlanner, planners_from_env, rules_plan
 
@@ -50,14 +52,16 @@ CASES = [
 ]
 
 
-def evaluate(llm: LLMPlanner | None) -> dict:
+def evaluate(llm: LLMPlanner | None, pause: float = 0) -> dict:
     valid = acceptable = 0
     misses = []
     for name, facts, closed, accepted in CASES:
+        sleep(pause)  # free tiers limit requests per minute
         try:
             draft = llm.draft(facts, closed) if llm else rules_plan(facts, closed)
         except Exception as exc:  # any unusable answer counts against the model
-            misses.append(f"{name}: unusable ({type(exc).__name__})")
+            status = getattr(getattr(exc, "response", None), "status_code", "")
+            misses.append(f"{name}: unusable ({type(exc).__name__} {status})".replace(" )", ")"))
             continue
         valid += 1
         plan = tuple((step.op, step.step_id) for step in draft.steps)
@@ -69,9 +73,12 @@ def evaluate(llm: LLMPlanner | None) -> dict:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Score the recovery planners")
+    parser.add_argument("--pause", type=float, default=0, help="seconds between model calls")
+    pause = parser.parse_args().pause
     # Score every configured model; with none, score the built-in rules.
     for llm in planners_from_env(os.environ) or [None]:
-        report = evaluate(llm)
+        report = evaluate(llm, pause if llm else 0)
         print("planner:", llm.model if llm else "rules (no model configured)")
         for name in ("cases", "valid", "acceptable"):
             print(f"{name:<12}{report[name]:>4}")

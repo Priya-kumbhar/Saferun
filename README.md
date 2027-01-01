@@ -65,7 +65,7 @@ Open http://127.0.0.1:8000
 
 ## Status
 
-Phases 1 to 7 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
+All 8 phases are built. A public live demo has not been deployed yet. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
 ready to guard real payments.
 
 ## Documents
@@ -76,7 +76,8 @@ ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 7](docs/PHASE_7_CHECK.md), [6](docs/PHASE_6_CHECK.md), [5](docs/PHASE_5_CHECK.md), [4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Benchmark](docs/BENCHMARK.md) | Load test, database distance, model evaluation |
+| [Check Phase 8](docs/PHASE_8_CHECK.md), [7](docs/PHASE_7_CHECK.md), [6](docs/PHASE_6_CHECK.md), [5](docs/PHASE_5_CHECK.md), [4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |

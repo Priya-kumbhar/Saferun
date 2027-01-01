@@ -255,3 +255,13 @@ def test_the_evaluation_scores_valid_and_acceptable_answers():
     assert rules["cases"] >= 10
     assert rules["acceptable"] == rules["cases"]
     assert useless["valid"] == 0
+
+
+def test_the_model_is_told_which_operations_are_allowed_now(service, world, assistant_for):
+    refused_payment(service, world)
+    seen = []
+
+    assistant_for(model({"explanation": "ok", "steps": []}, seen)).draft("run-1", "boss")
+
+    question = json.loads(json.loads(seen[0])["messages"][1]["content"])
+    assert question["allowed"] == {"recover": False, "retry": ["charge"], "undo_run": True}

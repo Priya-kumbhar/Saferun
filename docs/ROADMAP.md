@@ -11,4 +11,4 @@ Each phase ends with passing tests and a "check it yourself" guide.
 | 5. MCP proxy (done) | Agents connect to SafeRun as an MCP server | Protocols | A real agent client uses it |
 | 6. Agent assistant (done) | LLM explains runs and drafts recovery plans for approval | Agentic AI, evaluation | Plans are never executed without approval |
 | 7. Dashboard and tracing (done) | Run timeline, OpenTelemetry | Observability | One click shows a run's history |
-| 8. Production polish | PostgreSQL migrations, Docker, load test, benchmark report | Deployment | Published results and a live demo |
+| 8. Production polish (done except the live demo) | PostgreSQL migrations, Docker, load test, benchmark report | Deployment | Published results and a live demo |

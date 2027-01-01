@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 (Phase 8, 2027-01-01)
+- Alembic migrations; databases made by earlier versions are adopted with their data.
+- **Fixed:** SQLite returned `database is locked` under load; it now uses write-ahead logging and
+  waits up to 30 seconds.
+- `scenarios/load_test.py`, a benchmark report and a Docker job in CI.
+- Models are told which operations are allowed; `eval_assistant` has `--pause`.
+
 ## 0.7.0 (Phase 7, 2027-01-01)
 - Groq and Gemini support through `GROQ_API_KEY` and `GEMINI_API_KEY`, one falling back to the
   other. Blank `.env` values use defaults. PostgreSQL works through connection poolers.

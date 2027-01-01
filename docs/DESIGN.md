@@ -133,7 +133,24 @@ triggers (differ between SQLite and PostgreSQL), or an event table written by th
 History answers "what happened to this run?" and is kept. Traces answer "where did the time go in
 this request?" and are for operating the service.
 
-## Known limits after Phase 7
+## Operations rules (Phase 8)
+| Rule | Reason |
+|---|---|
+| The schema changes only through migrations, at startup | every database ends up the same |
+| A migration writes out its tables; it does not import the models | old migrations keep their meaning |
+| PostgreSQL migrations take a lock | two servers cannot migrate at once |
+| A test compares the migrated schema with the models | a forgotten migration fails the build |
+
+Approaches: `create_all` plus hand-written column fixes (what we had; it had already lost an
+index), SQL files run by hand (easy to forget), or Alembic at startup (**chosen**).
+
+## Known limits after Phase 8
+- One server process; the rate limit and fault injection live in its memory.
+- Throughput is about 30 to 40 actions a second on the test laptop.
+- No downgrade path: to go back, restore a database backup.
+- The tools are fake. Nothing here guards real money yet.
+
+## Known limits after Phase 7 (history)
 - Runs created before 0.7.0 have no events.
 - Events can be edited by someone with database access; they are not tamper-proof.
 - Events are never deleted, so the table grows.

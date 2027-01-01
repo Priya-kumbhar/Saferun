@@ -152,7 +152,7 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="SafeRun", version="0.7.0", lifespan=lifespan)
+    app = FastAPI(title="SafeRun", version="0.8.0", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home() -> str:

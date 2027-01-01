@@ -36,13 +36,14 @@ git push -u origin main
 ### Step 2: create the database (Neon)
 1. Sign up at https://console.neon.tech/signup.
 2. Click **New Project**. Name it `saferun`. For region choose **AWS US West (Oregon)**, which is
-   close to Render's default region.
+   close to Render's default region. The app and database should always be in the same region
+([why](BENCHMARK.md#2-distance-to-the-database)).
 3. Click **Connect** at the top. In **Connect to your branch**, copy the connection string. It
    looks like `postgresql://USER:PASSWORD@ep-...neon.tech/neondb?sslmode=require`. Leaving
    **Connection pooling** on is fine.
 4. Treat this string as a password. Paste it only into Render or your own `.env`.
 
-There is no SQL to run. SafeRun creates its tables when it first starts.
+There is no SQL to run. SafeRun creates and upgrades its tables when it starts.
 
 ### Step 3: get the model keys (optional)
 | Provider | Where to create the key | What happens to the data |

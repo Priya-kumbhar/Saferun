@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from sqlalchemy import text
 
 from saferun.db import create_session_factory
 from saferun.models import Base
@@ -16,6 +17,8 @@ def database_url(tmp_path):
         return f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
     engine = create_session_factory(url).kw["bind"]
     Base.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
     engine.dispose()
     return url
 

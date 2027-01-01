@@ -29,8 +29,11 @@ Allowed operations:
 - {"op": "recover"}: ask the providers about steps that are pending or unknown.
 - {"op": "retry", "step_id": "..."}: run a failed step again, if attempts < MAX and not closed.
 - {"op": "undo_run"}: reverse the finished steps that can be undone.
-Rules: settle unknown or pending steps before anything else. Prefer retrying over undoing while
-attempts remain. Never combine retry with undo_run. Use an empty list if nothing should be done.
+Use only what "allowed" in the facts permits: recover only if it is true, retry only for the
+listed step ids, undo_run only if it is true. Anything else will be rejected.
+Rules: if recover is allowed, choose only recover. Otherwise retry if possible. Undo only when a
+step failed and cannot be retried, or an earlier undo failed. If nothing went wrong, or a person
+must act first, answer with an empty list. That is often the correct answer.
 """.replace("MAX", str(MAX_ATTEMPTS))
 
 
@@ -83,6 +86,15 @@ def _retryable(fact: dict, closed: bool) -> bool:
 
 def _undoable(fact: dict) -> bool:
     return fact["can_undo"] and fact["status"] == "succeeded" and fact["undo_status"] != "done"
+
+
+def allowed_operations(facts: list[dict], closed: bool) -> dict:
+    """What check_plan would accept, told to the model so that it does not have to guess."""
+    return {
+        "recover": any(map(_unsettled, facts)),
+        "retry": [f["step_id"] for f in facts if _retryable(f, closed)],
+        "undo_run": any(map(_undoable, facts)),
+    }
 
 
 def check_plan(steps: list[Step], facts: list[dict], closed: bool) -> None:
@@ -142,7 +154,8 @@ class LLMPlanner:
         return self._http.headers.get("Authorization")
 
     def draft(self, facts: list[dict], closed: bool) -> Draft:
-        question = json.dumps({"run_closed": closed, "steps": facts})
+        allowed = allowed_operations(facts, closed)
+        question = json.dumps({"run_closed": closed, "allowed": allowed, "steps": facts})
         response = self._http.post(
             "chat/completions",
             json={
