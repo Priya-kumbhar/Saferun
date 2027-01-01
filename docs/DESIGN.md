@@ -56,7 +56,30 @@ same key. This matters because "no record" can simply mean the first call has no
 
 A confirmed success is never overwritten. Older, slower attempts cannot replace newer states.
 
-## Known limits after Phase 2
+## Approval and access rules (Phase 3)
+| Rule | Reason |
+|---|---|
+| A held action is recorded as `awaiting_approval` before anything runs | same insert-first safety |
+| Only `awaiting_approval` can move to `pending` or `rejected`, once | two clicks cannot run it twice |
+| `agent` and `approver` are different keys | an agent must not approve itself |
+| Arguments are part of the request hash | an approval cannot be reused for another amount |
+| A refused, already approved action may be retried without asking again | it is the same request |
+| No keys and not a demo: the server does not start | fail closed |
+
+Approaches for the policy: Open Policy Agent (powerful, another service to run) or plain Python
+rules (**chosen**: two rules do not justify a policy server).
+
+## Known limits after Phase 3
+- **The amount limit can be bypassed** by splitting one payment into many small ones under new
+  step ids. Daily totals per customer would be needed.
+- One limit for all currencies.
+- Approvals never expire.
+- Keys are fixed in an environment variable: no rotation screen, expiry or audit of logins.
+- The rate limit is per process and does not slow down guessing of wrong keys, so keys must be
+  long and random.
+- Demo keys are public: on a demo, any visitor can approve.
+
+## Known limits after Phase 2 (history)
 - Unresolvable `unknown` actions need a person (Phase 3).
 - No login or rate limit (Phase 3). The public demo must never receive real data.
 - The recovery job runs only while the server is awake.

@@ -14,14 +14,23 @@ def normalize_url(url: str) -> str:
     return url
 
 
+# Columns added after version 0.1.0, with the SQL that adds each one.
+ADDED_COLUMNS = {
+    "attempts": "INTEGER NOT NULL DEFAULT 1",
+    "client": "VARCHAR(100)",
+    "approval_reason": "TEXT",
+    "decided_by": "VARCHAR(100)",
+    "decision_note": "TEXT",
+}
+
+
 def _upgrade(engine: Engine) -> None:
     """Add columns that older databases lack. A migration tool replaces this in Phase 8."""
     columns = {column["name"] for column in inspect(engine).get_columns("actions")}
-    if "attempts" not in columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE actions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1")
-            )
+    with engine.begin() as connection:
+        for name, definition in ADDED_COLUMNS.items():
+            if name not in columns:
+                connection.execute(text(f"ALTER TABLE actions ADD COLUMN {name} {definition}"))
 
 
 def create_session_factory(url: str) -> sessionmaker[Session]:

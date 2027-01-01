@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from saferun.models import Action
+from saferun.policy import Policy
 from saferun.tools import Tool, ToolError
 
 log = logging.getLogger(__name__)
@@ -34,17 +35,29 @@ class IdempotencyConflict(Exception):
     pass
 
 
+class ActionNotFound(Exception):
+    pass
+
+
+class NotAwaitingApproval(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Outcome:
     action_id: str
     run_id: str
     step_id: str
     tool: str
-    status: str  # pending | succeeded | failed | unknown
+    status: str  # awaiting_approval | rejected | pending | succeeded | failed | unknown
     result: dict | None
     error: str | None
     replayed: bool = False
     attempts: int = 1
+    client: str | None = None
+    approval_reason: str | None = None
+    decided_by: str | None = None
+    decision_note: str | None = None
 
 
 def _digest(value: object) -> str:
@@ -64,15 +77,32 @@ def _outcome(row: Action, replayed: bool = False) -> Outcome:
         row.error,
         replayed,
         row.attempts,
+        row.client,
+        row.approval_reason,
+        row.decided_by,
+        row.decision_note,
     )
 
 
 class ActionService:
-    def __init__(self, sessions: sessionmaker[Session], registry: dict[str, Tool]) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        registry: dict[str, Tool],
+        policy: Policy | None = None,
+    ) -> None:
         self._sessions = sessions
         self._registry = registry
+        self._policy = policy or Policy()
 
-    def execute(self, run_id: str, step_id: str, tool_name: str, raw_args: dict) -> Outcome:
+    def execute(
+        self,
+        run_id: str,
+        step_id: str,
+        tool_name: str,
+        raw_args: dict,
+        client: str | None = None,
+    ) -> Outcome:
         tool = self._registry.get(tool_name)
         if tool is None:
             raise UnknownTool(tool_name)
@@ -86,6 +116,7 @@ class ActionService:
         clean = args.model_dump(mode="json")
         key = _digest([run_id, step_id])
         request_hash = _digest([tool_name, clean])
+        reason = self._policy.approval_reason(tool, clean)
 
         row = Action(
             idempotency_key=key,
@@ -94,19 +125,25 @@ class ActionService:
             step_id=step_id,
             tool=tool_name,
             args=clean,
+            client=client,
+            approval_reason=reason,
+            status="awaiting_approval" if reason else "pending",
         )
         # Rule 1: save the intent BEFORE touching the outside world.
         with self._sessions() as session:
             session.add(row)
             try:
                 session.commit()
+                if reason:
+                    return _outcome(row)  # a person decides; nothing runs yet
                 action_id, attempt = row.id, 1
             except IntegrityError:
                 session.rollback()
                 existing = session.scalars(
                     select(Action).where(Action.idempotency_key == key)
                 ).one()
-                if existing.request_hash != request_hash:
+                other_owner = existing.client and client and existing.client != client
+                if existing.request_hash != request_hash or other_owner:
                     raise IdempotencyConflict(
                         "this run_id and step_id were used for a different request"
                     ) from None
@@ -114,6 +151,9 @@ class ActionService:
                     return _outcome(existing, replayed=True)
                 action_id, attempt = existing.id, existing.attempts
 
+        return self._run(tool, args, key, action_id, attempt)
+
+    def _run(self, tool: Tool, args, key: str, action_id: str, attempt: int) -> Outcome:
         try:
             result, status, error = tool.run(args, key), "succeeded", None
         except ToolError as exc:
@@ -123,6 +163,40 @@ class ActionService:
             log.warning("outcome unknown for action %s: %r", action_id, exc)
             result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
         return self._record(action_id, attempt, status, result, error)
+
+    def approve(self, action_id: str, approver: str) -> Outcome:
+        """Let a held action run. Only the first decision counts."""
+        row = self._held(action_id)
+        tool = self._registry.get(row.tool)
+        if tool is None:
+            raise UnknownTool(row.tool)
+        args = tool.args_model.model_validate(row.args)
+        self._decide(action_id, status="pending", decided_by=approver)
+        return self._run(tool, args, row.idempotency_key, action_id, row.attempts)
+
+    def reject(self, action_id: str, approver: str, note: str | None = None) -> Outcome:
+        self._held(action_id)
+        self._decide(action_id, status="rejected", decided_by=approver, decision_note=note)
+        return self.get_action(action_id)
+
+    def _held(self, action_id: str) -> Action:
+        with self._sessions() as session:
+            row = session.get(Action, action_id)
+        if row is None:
+            raise ActionNotFound(action_id)
+        return row
+
+    def _decide(self, action_id: str, **values: str | None) -> None:
+        """Rule 5: move out of awaiting_approval exactly once, even if two people click."""
+        with self._sessions() as session:
+            changed = session.execute(
+                update(Action)
+                .where(Action.id == action_id, Action.status == "awaiting_approval")
+                .values(**values)
+            ).rowcount
+            session.commit()
+        if changed != 1:
+            raise NotAwaitingApproval("this action is not waiting for approval")
 
     def _claim_retry(self, session: Session, existing: Action) -> bool:
         """Rule 3: only an action that certainly did not happen may run again, once at a time."""
@@ -213,7 +287,13 @@ class ActionService:
             row = session.get(Action, action_id)
             return _outcome(row) if row else None
 
-    def list_actions(self, limit: int = 50) -> list[Outcome]:
+    def list_actions(
+        self, limit: int = 50, status: str | None = None, client: str | None = None
+    ) -> list[Outcome]:
         query = select(Action).order_by(Action.created_at.desc()).limit(limit)
+        if status:
+            query = query.where(Action.status == status)
+        if client:
+            query = query.where(Action.client == client)
         with self._sessions() as session:
             return [_outcome(row) for row in session.scalars(query)]

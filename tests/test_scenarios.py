@@ -1,4 +1,4 @@
-from scenarios.run_scenarios import run_fault_scenario
+from scenarios.run_scenarios import run_approval_scenario, run_fault_scenario
 
 
 def test_safe_run_never_duplicates_while_naive_retry_does(database_url):
@@ -34,3 +34,11 @@ def test_counts_stay_correct_at_the_largest_size(database_url):
     assert report["saferun"]["duplicate_charges"] == 0
     assert report["saferun"]["unknown"] == report["lost_responses"]
     assert report["saferun"]["unknown_after_recovery"] == 0
+
+
+def test_nothing_above_the_limit_runs_without_approval(database_url):
+    report = run_approval_scenario(database_url, requests=100, seed=3)
+
+    assert report["held"] > 0
+    assert report["ran_without_approval_above_limit"] == 0
+    assert report["charges_after_approving_all"] == 100

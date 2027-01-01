@@ -45,11 +45,13 @@ Open http://127.0.0.1:8000
 3. Call the tool.
 4. Save `succeeded`, `failed` (certainly nothing happened) or `unknown` (cannot tell).
 5. A recovery job asks the tool about unfinished actions. Only `failed` ones may run again.
+6. Risky actions (by default, payments above 500.00) wait until a person with an approver key
+   decides. The agent's key cannot approve.
 
 ## Status
 
-Phases 1 and 2 of 8 are complete. See the [roadmap](docs/ROADMAP.md). There is no login or rate limit yet,
-tools are fake, and this is not ready to guard real payments.
+Phases 1 to 3 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
+ready to guard real payments.
 
 ## Documents
 
@@ -59,7 +61,7 @@ tools are fake, and this is not ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 2](docs/PHASE_2_CHECK.md), [Phase 1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Check Phase 3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |

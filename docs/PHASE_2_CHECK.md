@@ -1,5 +1,9 @@
 # Check Phase 2 yourself
 
+> Written for version 0.2.0. Since Phase 3 every request needs a key. Before running the commands,
+> set `$PSDefaultParameterValues["Invoke-RestMethod:Headers"] = @{ "X-API-Key" = "demo-agent-key" }`
+> and use `demo-approver-key` for `/recover`.
+
 Open PowerShell in `C:\Users\prash\Desktop\Ai agents`. Your existing `saferun.db` is upgraded
 automatically.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (Phase 3, 2027-01-01)
+- **Breaking:** all `/actions`, `/recover` and `/demo/faults` calls need an `X-API-Key` header.
+- Approval policy: amount limit and optional risk levels; `awaiting_approval` and `rejected` states.
+- `POST /actions/{id}/approve` and `/reject` for approver keys only.
+- Agents see only their own actions; per-client rate limit; refuses to start without keys
+  unless it is a demo.
+- Older databases gain the new columns automatically.
+
 ## 0.2.0 (Phase 2, 2027-01-01)
 - Recovery of stuck `pending` and `unknown` actions, on a timer and through `POST /recover`.
 - Safe retry of actions that certainly did not happen (3 attempts); behaviour change from 0.1.0,

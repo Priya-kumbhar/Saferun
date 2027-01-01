@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 54: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 91: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -99,6 +99,44 @@ Each of these changes was made on purpose, and the tests failed:
 
 The last one was first caught by **no** test: the provider's duplicate protection hid it. R9 was
 added to count tool calls directly. Lesson: one safety net can hide a hole in another.
+
+### Approvals (`tests/test_approvals.py`)
+| # | Test | Expected |
+|---|---|---|
+| P1 | amount_at_the_limit_runs_and_above_it_waits | 50000 runs, 50001 waits |
+| P2 | resending_a_held_action_does_not_run_it | still waiting, no charge |
+| P3 | approval_runs_the_action_once_and_records_who | 1 charge, approver named |
+| P4 | rejection_is_final | cannot be approved later |
+| P5 | approving_twice_is_refused | 1 charge |
+| P6 | twenty_simultaneous_approvals_call_the_tool_once | 1 tool call |
+| P7 | recovery_does_not_touch_actions_waiting_for_a_person | left alone |
+| P8 | approved_action_with_a_lost_response_is_recovered | `succeeded`, 1 charge |
+| P9 | retry_after_an_approved_refusal_keeps_the_same_approval | attempt 2 |
+| P10 | a_changed_amount_cannot_ride_on_an_approval | conflict |
+| P11 | whole_risk_levels_can_require_approval | email held |
+| P12 | unknown_risk_level_is_a_configuration_error | error |
+| P13 | one_agent_cannot_read_another_agents_result_by_reusing_ids | conflict |
+| P14 | actions_can_be_filtered_by_status_and_owner | filtered |
+
+### Security (`tests/test_security.py`)
+| # | Test | Expected |
+|---|---|---|
+| K1 | no_key_or_a_wrong_key_is_refused (6 routes) | 401 |
+| K2 | health_and_home_page_need_no_key | 200 |
+| K3 | agent_cannot_approve_its_own_request | 403 |
+| K4 | approver_cannot_submit_actions | 403 |
+| K5 | approver_approves_and_a_second_decision_conflicts | 200 then 409 |
+| K6 | reject_through_the_api | `rejected` |
+| K7 | deciding_on_a_missing_action_is_404 | 404 |
+| K8 | agents_only_see_their_own_actions | empty list, 404 |
+| K9 | production_without_keys_refuses_to_start | error |
+| K10 | demo_without_keys_publishes_demo_keys | shown and working |
+| K11 | real_keys_are_never_shown | not on the page |
+| K12 | unsafe_key_settings_are_rejected_without_printing_the_key (4 values) | error |
+| K13 | too_many_requests_get_429_per_client | 429 with `Retry-After` |
+| K14 | the_limit_resets_after_a_minute | allowed again |
+
+`tests/test_scenarios.py` also has M4, nothing_above_the_limit_runs_without_approval.
 
 ## How to design a test scenario
 

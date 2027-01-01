@@ -4,33 +4,53 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response, Security
 from fastapi.responses import HTMLResponse
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
 from saferun.db import create_session_factory
-from saferun.service import ActionService, IdempotencyConflict, InvalidArguments, UnknownTool
+from saferun.policy import Policy
+from saferun.security import DEMO_KEYS, Client, RateLimiter, find_client, load_clients
+from saferun.service import (
+    ActionNotFound,
+    ActionService,
+    IdempotencyConflict,
+    InvalidArguments,
+    NotAwaitingApproval,
+    UnknownTool,
+)
 from saferun.tools import DatabaseStore, FakeWorld, FaultMode, build_registry
 
 log = logging.getLogger(__name__)
 
 HOME = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>SafeRun</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1rem}
-code{background:#eef;padding:0 .3rem;border-radius:4px}</style></head><body>
+<style>body{{font:16px/1.6 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1rem}}
+code{{background:#eef;padding:0 .3rem;border-radius:4px}}</style></head><body>
 <h1>SafeRun</h1>
 <p>A safety layer that stops AI agents from repeating real-world actions such as payments.</p>
 <h2>Try it in one minute</h2>
-<ol><li>Open the <a href="/docs">interactive API page</a>.</li>
+<ol><li>Open the <a href="/docs">interactive API page</a>, press <b>Authorize</b> and enter the
+agent key.</li>
 <li>In <code>POST /actions</code>, change <code>run_id</code> to something of your own, such as
 <code>my-test-42</code>. Send it twice. The second answer says <code>"replayed": true</code>.</li>
 <li>Open <a href="/demo/world">/demo/world</a>: the count went up once, not twice.</li></ol>
+{keys}
+<h2>Approvals</h2>
+<p>A payment above the limit waits for a person. Send one with <code>amount_minor</code> 90000,
+then approve it with the approver key at <code>POST /actions/{{action_id}}/approve</code>.</p>
 <h2>Recovery</h2>
 <p>Lost responses are checked with the payment tool automatically after about 30 seconds, or run
 <code>POST /recover</code>. A request that certainly failed runs again when you resend it.</p>
 <p>Demo only: tools are fake and everyone can see what is entered. Do not type real data.</p>
 </body></html>"""
+
+
+DEMO_KEY_NOTE = f"""<p>Demo keys, shared by every visitor:
+agent <code>{DEMO_KEYS["agent"]}</code>, approver <code>{DEMO_KEYS["approver"]}</code></p>"""
 
 
 class ActionRequest(BaseModel):
@@ -45,15 +65,46 @@ class FaultRequest(BaseModel):
     mode: FaultMode
 
 
+class RejectRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
 def create_app(
     database_url: str,
     demo: bool,
     stale_after: float = 30,
     recovery_interval: float = 10,
+    api_keys: str | None = None,
+    rate_limit: int = 60,
+    policy: Policy | None = None,
 ) -> FastAPI:
+    clients = load_clients(api_keys, demo)
+    limiter = RateLimiter(rate_limit)
     sessions = create_session_factory(database_url)
     world = FakeWorld(DatabaseStore(sessions))
-    service = ActionService(sessions, build_registry(world))
+    service = ActionService(sessions, build_registry(world), policy)
+    key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+    def allow(*roles: str):
+        def check(key: Annotated[str | None, Security(key_header)] = None) -> Client:
+            caller = find_client(clients, key)
+            if caller is None:
+                raise HTTPException(401, "send a valid X-API-Key header")
+            wait = limiter.wait_seconds(caller.name)
+            if wait:
+                raise HTTPException(429, "too many requests", {"Retry-After": str(wait)})
+            if caller.role not in roles:
+                raise HTTPException(403, f"only these roles may do this: {', '.join(roles)}")
+            return caller
+
+        return check
+
+    Agent = Annotated[Client, Depends(allow("agent"))]
+    Approver = Annotated[Client, Depends(allow("approver"))]
+    Anyone = Annotated[Client, Depends(allow("agent", "approver"))]
+
+    def owner_filter(caller: Client) -> str | None:
+        return caller.name if caller.role == "agent" else None  # approvers see everything
 
     async def recover_forever() -> None:
         while True:
@@ -72,50 +123,73 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="SafeRun", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="SafeRun", version="0.3.0", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home() -> str:
-        return HOME
+        # Only the published demo keys are ever shown, never configured ones.
+        return HOME.format(keys=DEMO_KEY_NOTE if not (api_keys or "").strip() else "")
 
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
 
     @app.post("/actions")
-    def execute(request: ActionRequest, response: Response) -> dict:
+    def execute(request: ActionRequest, response: Response, caller: Agent) -> dict:
         try:
-            outcome = service.execute(request.run_id, request.step_id, request.tool, request.args)
+            outcome = service.execute(
+                request.run_id, request.step_id, request.tool, request.args, client=caller.name
+            )
         except UnknownTool as exc:
             raise HTTPException(404, f"unknown tool: {exc}") from exc
         except InvalidArguments as exc:
             raise HTTPException(422, exc.errors) from exc
         except IdempotencyConflict as exc:
             raise HTTPException(409, str(exc)) from exc
-        if outcome.status in ("pending", "unknown"):
+        if outcome.status in ("awaiting_approval", "pending", "unknown"):
             response.status_code = 202  # accepted, but we cannot yet say how it ended
         return asdict(outcome)
 
+    def decide(action) -> dict:
+        try:
+            return asdict(action())
+        except ActionNotFound as exc:
+            raise HTTPException(404, "action not found") from exc
+        except NotAwaitingApproval as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/actions/{action_id}/approve")
+    def approve(action_id: str, caller: Approver) -> dict:
+        return decide(lambda: service.approve(action_id, caller.name))
+
+    @app.post("/actions/{action_id}/reject")
+    def reject(action_id: str, caller: Approver, request: RejectRequest | None = None) -> dict:
+        note = request.note if request else None
+        return decide(lambda: service.reject(action_id, caller.name, note))
+
     @app.post("/recover")
-    def recover() -> dict:
+    def recover(caller: Approver) -> dict:
         # The age limit comes from server settings, so a caller cannot weaken it.
         return service.recover(stale_after)
 
     @app.get("/actions")
-    def list_actions() -> list[dict]:
-        return [asdict(o) for o in service.list_actions()]
+    def list_actions(caller: Anyone, status: str | None = None) -> list[dict]:
+        found = service.list_actions(status=status, client=owner_filter(caller))
+        return [asdict(o) for o in found]
 
     @app.get("/actions/{action_id}")
-    def get_action(action_id: str) -> dict:
+    def get_action(action_id: str, caller: Anyone) -> dict:
         outcome = service.get_action(action_id)
-        if outcome is None:
+        owner = owner_filter(caller)
+        # 404, not 403: do not reveal that another agent's action exists.
+        if outcome is None or (owner and outcome.client not in (None, owner)):
             raise HTTPException(404, "action not found")
         return asdict(outcome)
 
     if demo:
 
         @app.post("/demo/faults")
-        def inject_fault(request: FaultRequest) -> dict:
+        def inject_fault(request: FaultRequest, caller: Anyone) -> dict:
             world.fail_next(request.tool, request.mode)
             return {"next_call_will_fail": request.tool, "mode": request.mode}
 

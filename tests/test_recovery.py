@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, text
 
 from saferun.api import create_app
 from saferun.db import create_session_factory
+from saferun.security import DEMO_KEYS
 from saferun.service import MAX_ATTEMPTS, ActionService
 from saferun.tools import DatabaseStore, FakeWorld, Tool, build_registry
 
@@ -290,6 +291,8 @@ def test_a_phase_1_database_is_upgraded(tmp_path):
     assert pay(service).attempts == 1
 
 
+AGENT = {"X-API-Key": DEMO_KEYS["agent"]}
+APPROVER = {"X-API-Key": DEMO_KEYS["approver"]}
 BODY = {"run_id": "r", "step_id": "s", "tool": "payment", "args": PAY}
 
 
@@ -299,16 +302,18 @@ def lose_one_response(client):
 
 
 def test_recover_endpoint_reconciles(database_url):
-    client = TestClient(create_app(database_url, demo=True, stale_after=0, recovery_interval=0))
+    client = TestClient(
+        create_app(database_url, demo=True, stale_after=0, recovery_interval=0), headers=AGENT
+    )
     lose_one_response(client)
 
-    assert client.post("/recover").json()["succeeded"] == 1
+    assert client.post("/recover", headers=APPROVER).json()["succeeded"] == 1
     assert client.post("/actions", json=BODY).json()["status"] == "succeeded"
 
 
 def test_background_job_reconciles_without_being_asked(database_url):
-    app = create_app(database_url, demo=True, stale_after=0, recovery_interval=0.05)
-    with TestClient(app) as client:
+    app = create_app(database_url, demo=True, stale_after=0, recovery_interval=0.05, rate_limit=0)
+    with TestClient(app, headers=AGENT) as client:
         lose_one_response(client)
         deadline = time.monotonic() + 5
         while client.get("/actions").json()[0]["status"] != "succeeded":
@@ -317,7 +322,7 @@ def test_background_job_reconciles_without_being_asked(database_url):
 
 
 def test_outside_world_survives_a_restart(database_url):
-    first = TestClient(create_app(database_url, demo=True))
+    first = TestClient(create_app(database_url, demo=True), headers=AGENT)
     first.post("/actions", json=BODY)
 
     second = TestClient(create_app(database_url, demo=True))

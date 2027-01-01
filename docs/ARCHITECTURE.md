@@ -17,7 +17,9 @@ models.py   tools.py
 |---|---|
 | `main.py` | Reads environment variables, creates the app |
 | `api.py` | Routes, request validation, status codes, home page |
-| `service.py` | Idempotency, status transitions |
+| `service.py` | Idempotency, status transitions, approvals |
+| `policy.py` | Which actions need a person |
+| `security.py` | API keys, roles, rate limit |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
 | `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |
@@ -43,11 +45,15 @@ holding one open during a slow call blocks the database.
 | `run_id`, `step_id`, `tool`, `args` | What was asked |
 | `status` | `pending`, `succeeded`, `failed`, `unknown` |
 | `attempts` | How many times the tool was started for this action |
+| `client` | Which key name asked |
+| `approval_reason`, `decided_by`, `decision_note` | Why it was held and who decided |
 | `result`, `error` | What came back |
 | `created_at`, `updated_at` | Timestamps |
 
 ## States
 ```
+awaiting_approval --approve--> pending          awaiting_approval --reject--> rejected (final)
+
             +--> succeeded  (final)
 pending ----+--> failed ----(same request again, attempts < 3)----> pending
             +--> unknown --(recovery asks the tool)--> succeeded / failed
@@ -69,12 +75,17 @@ SafeRun only reaches it through the tool, as it would a real payment company.
   databases. A migration tool arrives in Phase 8.
 
 ## Security (current state)
-Done: input validation and length limits, database access through an ORM (no string-built SQL),
-secrets only in environment variables, non-root container user.
+| Threat | Defence |
+|---|---|
+| Anonymous use | API key required; server will not start without keys outside demo mode |
+| Agent approves its own request | separate roles |
+| Agent reads another's results | actions are filtered by owner; reusing ids gives 409 |
+| Key comparison leaks timing | hashed, constant-time comparison |
+| Flooding | per-client rate limit (one process) |
+| SQL injection, oversized input | ORM queries, length limits |
 
-Not done yet (Phase 3): login, rate limiting, per-user separation. Anyone who can reach the server
-can create and read actions and inject demo faults. Host it only with fake tools and no real data.
-Set `SAFERUN_DEMO=false` to remove the `/demo` endpoints.
+Not defended: splitting payments under the limit, guessing weak keys, theft of a key, a database
+administrator editing rows. Demo mode is intentionally open; use fake tools and no real data there.
 
 ## Known limits
 See [DESIGN.md](DESIGN.md#known-limits-after-phase-1).

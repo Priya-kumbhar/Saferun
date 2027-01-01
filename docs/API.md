@@ -2,6 +2,17 @@
 
 Interactive version: `/docs` on a running server.
 
+## Authentication
+Send `X-API-Key: <key>`. In `/docs`, press **Authorize**.
+
+| Role | May call |
+|---|---|
+| `agent` | `POST /actions`, read its own actions, `/demo/faults` |
+| `approver` | read all actions, `approve`, `reject`, `POST /recover`, `/demo/faults` |
+
+No key needed: `/`, `/health`, `/docs`, and `/demo/world` in demo mode.
+Demo keys (demo mode with no configured keys): `demo-agent-key`, `demo-approver-key`.
+
 ## POST /actions
 ```json
 {"run_id": "run-1", "step_id": "step-1", "tool": "payment",
@@ -21,7 +32,9 @@ Response:
 | Code | Meaning |
 |---|---|
 | 200 | `succeeded` or `failed`; read `status`. Resending a `failed` request retries it (3 attempts at most) |
-| 202 | `pending` or `unknown`; **do not** send it again under a new `step_id` |
+| 202 | `awaiting_approval`, `pending` or `unknown`; **do not** send it again under a new `step_id` |
+| 401 / 403 | missing or wrong key / role not allowed |
+| 429 | rate limit; wait `Retry-After` seconds |
 | 404 | unknown tool |
 | 409 | this run and step were used for a different request |
 | 422 | invalid input |
@@ -32,7 +45,9 @@ Response:
 | `GET /` | Home page |
 | `GET /health` | Health check |
 | `POST /recover` | Check old `pending` and `unknown` actions; returns `examined`, `succeeded`, `failed`, `unknown` |
-| `GET /actions` | Latest 50 actions |
+| `GET /actions?status=awaiting_approval` | Latest 50 actions, optionally by status |
+| `POST /actions/{action_id}/approve` | Run a held action (409 if already decided) |
+| `POST /actions/{action_id}/reject` | Refuse it; optional body `{"note": "..."}` |
 | `GET /actions/{action_id}` | One action |
 | `POST /demo/faults` | `{"tool":"payment","mode":"after_effect"}`, `before_effect`, `hang_before_effect` or `hang_after_effect` (30 s); affects the next call |
 | `GET /demo/world` | What the fake outside world did (stored in the database) |
@@ -41,7 +56,11 @@ Response:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | local SQLite file | Where the ledger is stored |
-| `SAFERUN_DEMO` | `true` | Enables the `/demo` endpoints |
+| `SAFERUN_DEMO` | `true` | Enables the `/demo` endpoints and, with no keys set, the demo keys |
+| `SAFERUN_API_KEYS` | none | `name:role:key,...`; required when demo is `false` |
+| `SAFERUN_RATE_LIMIT` | `60` | Requests per minute per client name; `0` turns it off |
+| `SAFERUN_APPROVAL_LIMIT` | `50000` | Amounts above this (smallest unit) need approval |
+| `SAFERUN_APPROVAL_RISKS` | none | e.g. `irreversible`, to hold every email |
 | `SAFERUN_STALE_AFTER` | `30` | Age in seconds before an unfinished action is checked |
 | `SAFERUN_RECOVERY_INTERVAL` | `10` | Seconds between background checks; `0` turns them off |
 

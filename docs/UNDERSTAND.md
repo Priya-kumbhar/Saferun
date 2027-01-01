@@ -66,7 +66,29 @@ Read `recover`, `_record` and `_claim_retry` in `service.py`, then
 recovery decides a payment never happened while it is still on its way. The retry charges, the
 late original arrives with the same key, and the provider returns the first charge.
 
+## Phase 3: approvals and keys
+A child may buy sweets alone but must ask before buying a bicycle. SafeRun is the same: small
+payments run, large ones wait for a grown-up. The child cannot sign their own permission slip,
+because agents and approvers hold different keys.
+
+| Word | Meaning |
+|---|---|
+| Authentication | Proving who you are (the key) |
+| Authorisation | What you are allowed to do (the role) |
+| Separation of duties | The one who asks is not the one who approves |
+| Rate limit | A maximum number of requests per minute |
+| Fail closed | When unsure or unconfigured, refuse |
+| Policy | Written rules that decide what needs approval |
+
+Read `policy.py`, then `_decide` in `service.py`, then `security.py`.
+
+**How could this be cheated?** Send ten payments of 500 instead of one of 5000. Each passes. A
+daily total per customer would catch it. Knowing your system's holes is a strength in interviews.
+
 ## Interview questions
+**Two managers click approve at the same moment?** The update says "change to pending only if
+still awaiting approval". The database lets one win; the other gets 409.
+
 **If the provider supports idempotency keys, why do you need SafeRun?** For that one provider a
 careful client can manage alone. SafeRun adds one record and one rule set across all tools,
 blocks repeats for tools without keys, and recovers after the agent itself has crashed.

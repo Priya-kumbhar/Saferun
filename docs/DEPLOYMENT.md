@@ -56,6 +56,11 @@ environment variables `DATABASE_URL` and `SAFERUN_DEMO=true`.
 
 If Render asks for a payment card, stop and decide whether you want to add one.
 
+### Keys for the public demo
+With `SAFERUN_DEMO=true` and no `SAFERUN_API_KEYS`, the home page shows the demo keys so that
+recruiters can try it. Anyone can then submit and approve, which is fine only because the tools are
+fake. For anything else set `SAFERUN_DEMO=false` and your own `SAFERUN_API_KEYS` in the dashboard.
+
 ### Step 4: verify the public site
 Replace the address with yours.
 ```powershell

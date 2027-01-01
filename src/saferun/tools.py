@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from saferun.models import Effect
 
 FaultMode = Literal["before_effect", "after_effect", "hang_before_effect", "hang_after_effect"]
+RISK_LEVELS = ("read_only", "reversible", "compensable", "irreversible")
 _KEEP = 1000  # stops a public demo from growing memory for ever
 
 
@@ -53,6 +54,7 @@ class Tool:
     args_model: type[BaseModel]
     run: Callable[[BaseModel, str], dict]
     lookup: Callable[[str], dict | None] | None = None
+    risk: str = "irreversible"  # assume the worst unless the tool says otherwise
 
 
 class Store(Protocol):
@@ -180,7 +182,11 @@ class FakeWorld:
 def build_registry(world: FakeWorld) -> dict[str, Tool]:
     return {
         "payment": Tool(
-            "payment", PaymentArgs, world.charge, lambda key: world.find("payment", key)
+            "payment",
+            PaymentArgs,
+            world.charge,
+            lambda key: world.find("payment", key),
+            "compensable",  # money can be refunded
         ),
         "email": Tool("email", EmailArgs, world.send_email),
     }

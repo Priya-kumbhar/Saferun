@@ -12,6 +12,7 @@ from pathlib import Path
 from time import perf_counter
 
 from saferun.db import create_session_factory
+from saferun.policy import Policy
 from saferun.service import ActionService
 from saferun.tools import FakeWorld, PaymentArgs, build_registry
 
@@ -111,17 +112,50 @@ def run_fault_scenario(
     }
 
 
+def run_approval_scenario(database_url: str, requests: int, seed: int) -> dict:
+    """Random amounts around the limit: how many wait, and does any slip through?"""
+    rng = random.Random(seed)
+    world = FakeWorld(keep=None)
+    sessions = create_session_factory(database_url)
+    service = ActionService(sessions, build_registry(world))
+    limit = Policy().payment_limit_minor
+
+    held = []
+    for number in range(requests):
+        args = {**_args(number), "amount_minor": rng.randint(1_000, 2 * limit)}
+        outcome = service.execute("approvals", f"step-{number}", "payment", args)
+        if outcome.status == "awaiting_approval":
+            held.append(outcome.action_id)
+    slipped = sum(charge["amount_minor"] > limit for charge in world.charges)
+
+    for action_id in held:
+        service.approve(action_id, "reviewer")
+    report = {
+        "requests": requests,
+        "held": len(held),
+        "ran_without_approval_above_limit": slipped,
+        "charges_after_approving_all": world.count("payment"),
+    }
+    sessions.kw["bind"].dispose()
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--requests", type=int, default=1000)
     parser.add_argument("--lost-rate", type=float, default=0.2)
     parser.add_argument("--refusal-rate", type=float, default=0.05)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--approvals", action="store_true", help="measure the approval rule")
     options = parser.parse_args()
     logging.disable(logging.WARNING)
 
     with tempfile.TemporaryDirectory() as folder:
         url = f"sqlite:///{(Path(folder) / 'bench.db').as_posix()}"
+        if options.approvals:
+            for name, value in run_approval_scenario(url, options.requests, options.seed).items():
+                print(f"{name:<36}{value:>8}")
+            return
         report = run_fault_scenario(
             url, options.requests, options.lost_rate, options.refusal_rate, options.seed
         )

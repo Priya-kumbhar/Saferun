@@ -2,6 +2,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from saferun.api import create_app
+from saferun.security import DEMO_KEYS
+
+AGENT = {"X-API-Key": DEMO_KEYS["agent"]}
 
 BODY = {
     "run_id": "run-1",
@@ -13,7 +16,7 @@ BODY = {
 
 @pytest.fixture
 def client(database_url):
-    return TestClient(create_app(database_url, demo=True))
+    return TestClient(create_app(database_url, demo=True), headers=AGENT)
 
 
 def test_health(client):
@@ -71,6 +74,10 @@ def test_actions_can_be_listed_and_fetched(client):
 
 
 def test_demo_controls_are_off_unless_enabled(database_url):
-    locked = TestClient(create_app(database_url, demo=False))
+    keys = "bot:agent:agent-key-0123456789abcdef"
+    locked = TestClient(
+        create_app(database_url, demo=False, api_keys=keys),
+        headers={"X-API-Key": "agent-key-0123456789abcdef"},
+    )
     response = locked.post("/demo/faults", json={"tool": "payment", "mode": "after_effect"})
     assert response.status_code == 404
