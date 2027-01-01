@@ -13,11 +13,11 @@ uv run ruff check .
 ```
 
 To run the same tests on PostgreSQL, set `TEST_DATABASE_URL` to an **empty, disposable** database.
-The tests delete the `actions` table. Never point it at your hosted demo database.
+The tests delete the `actions` and `effects` tables. Never point it at your hosted demo database.
 
 ## Test cases
 
-Result for all: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 54: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -29,7 +29,7 @@ Result for all: passed on SQLite and on PostgreSQL (1 January 2027).
 | S5 | same_step_with_different_arguments_is_rejected | amount changed | conflict, 1 charge |
 | S6 | same_step_with_different_tool_is_rejected | tool changed | conflict, no email |
 | S7 | lost_response_is_unknown_and_retry_does_not_charge_again | response lost | `unknown`, 1 charge |
-| S8 | refusal_before_effect_is_failed | tool refuses | `failed`, 0 charges |
+| S8 | refusal_before_effect_is_failed | tool refuses | `failed`, 0 charges (a resend now retries, see R6) |
 | S9 | unknown_tool_is_rejected | `launch_rocket` | error |
 | S10 | invalid_amount_is_rejected_and_nothing_is_recorded (4 values) | 0, -1, 10.5, "5000" | error, empty ledger |
 | S11 | intent_is_saved_before_the_tool_is_called | look inside the tool | record already `pending` |
@@ -58,13 +58,47 @@ Result for all: passed on SQLite and on PostgreSQL (1 January 2027).
 |---|---|---|
 | M1 | safe_run_never_duplicates_while_naive_retry_does | naive > 0, SafeRun 0 |
 | M2 | both_sides_face_the_same_faults_and_the_seed_repeats_them | same numbers twice |
-| M3 | counts_stay_correct_at_the_largest_size | 1000 counted exactly |
+| M3 | counts_stay_correct_at_the_largest_size | 1000 counted exactly, 0 left `unknown` after recovery |
 
 M3 exists because of a real bug: the fake world kept only its last 1000 entries, so the first
 benchmark under-counted duplicates.
 
+### Recovery (`tests/test_recovery.py`)
+| # | Test | Given / when | Expected |
+|---|---|---|---|
+| R1 | unknown_that_really_happened_becomes_succeeded | response lost, recover | `succeeded`, 1 charge |
+| R2 | unknown_that_never_happened_becomes_failed_and_can_be_retried | timeout, nothing done | `failed`, then succeeds on attempt 2 |
+| R3 | a_tool_that_cannot_be_asked_stays_unknown | email response lost | `unknown`, 1 email |
+| R4 | lookup_that_fails_leaves_the_action_unknown | provider down | `unknown` |
+| R5 | recent_actions_are_left_alone | age limit 60 s | nothing examined |
+| R6 | a_refused_action_is_retried_on_the_next_request | refusal, resend | `succeeded`, attempt 2 |
+| R7 | retries_stop_after_the_maximum | 3 refusals | stays `failed` |
+| R8 | many_simultaneous_retries_run_the_tool_once | 20 threads | 1 charge |
+| R9 | two_retries_that_both_saw_failed_run_the_tool_once | forced collision | tool called once |
+| R10 | provider_ignores_a_second_call_with_the_same_key | same key twice | same result |
+| R11 | slow_first_call_arriving_after_a_retry_does_not_charge_twice | recovery beats a slow call | 1 charge |
+| R12 | a_late_refusal_cannot_overwrite_a_confirmed_success | late timeout | stays `succeeded` |
+| R13 | killed_process_is_recovered_without_a_duplicate (after effect) | process killed | `succeeded`, 1 charge |
+| R14 | killed_process_is_recovered_without_a_duplicate (before effect) | process killed | `failed`, retry, 1 charge |
+| R15 | stuck_action_without_lookup_is_flagged_unknown | email interrupted | `unknown` |
+| R16 | a_phase_1_database_is_upgraded | old table | new column added |
+| R17 | recover_endpoint_reconciles | `POST /recover` | `succeeded` |
+| R18 | background_job_reconciles_without_being_asked | timer | `succeeded` |
+| R19 | outside_world_survives_a_restart | second app, same database | count kept |
+| R20 | slow_fault_completes_after_its_delay | hang fault | returns normally |
+
 ### Do the tests catch a broken rule?
-Remove `unique=True` from `models.py`, run the tests and see 10 fail. Put it back.
+Each of these changes was made on purpose, and the tests failed:
+
+| Sabotage | Tests that failed |
+|---|---|
+| Remove `unique=True` from `idempotency_key` (Phase 1) | 10 |
+| Let any late result overwrite a success | 1 |
+| Provider ignores idempotency keys | 7 |
+| Let two retries claim the same action | 1 (R9) |
+
+The last one was first caught by **no** test: the provider's duplicate protection hid it. R9 was
+added to count tool calls directly. Lesson: one safety net can hide a hole in another.
 
 ## How to design a test scenario
 
@@ -109,22 +143,23 @@ uv run python -m scenarios.run_scenarios --lost-rate 0 --refusal-rate 0
 uv run python -m scenarios.run_scenarios --seed 7
 ```
 
-Measured on the development laptop, SQLite, seed 42:
+Measured on the development laptop, SQLite, seed 42, default settings:
 
-| Scenario | Lost responses | Naive duplicates | SafeRun duplicates |
-|---|---|---|---|
-| default (20% lost, 5% refused) | 178 | 178 | 0 |
-| 40% lost | 374 | 374 | 0 |
-| no faults | 0 | 0 | 0 |
+| Measure | Naive retry | SafeRun |
+|---|---|---|
+| Duplicate charges | 178 | 0 |
+| Customers charged | 1000 | 1000 |
+| `unknown` during the run | 0 | 178 |
+| Still `unknown` after recovery | not tracked | 0 |
 
-Latency: SafeRun took about 28-32 ms per action at the median (p95 about 34-41 ms), because it
-writes to disk twice. The in-memory baseline takes microseconds, but it is not a real network
-call, so do **not** claim "X times slower". Your numbers will differ with your disk and database.
+SafeRun took about 27 ms per action at the median (p95 about 31 ms) because it writes to disk
+more than once. The in-memory baseline is not a real network call, so do **not** claim
+"X times slower". Your numbers will differ with your disk and database.
 
 ### Resume bullet you can support today
-> Eliminated duplicate side effects (178 to 0 across 1000 simulated payments with 18% lost
-> responses) by building an idempotent SQL action ledger (FastAPI, SQLite and PostgreSQL) that records intent
-> before execution.
+> Eliminated duplicate side effects (178 to 0 in 1000 simulated payments) and automatically
+> resolved all 178 unknown outcomes by building an idempotent action ledger with crash recovery
+> and safe retry in FastAPI and SQL.
 
 The numbers come from a SQLite run with fake tools. Keep the word "simulated", and quote the
 output from your own machine.

@@ -1,6 +1,6 @@
 [project]
 name = "saferun"
-version = "0.1.0"
+version = "0.2.0"
 description = "A safety layer that stops AI agents from repeating real-world actions"
 requires-python = ">=3.12"
 dependencies = [

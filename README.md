@@ -14,11 +14,13 @@ is charged twice. SafeRun records every action before it runs and refuses to run
 | | Naive retry | SafeRun |
 |---|---|---|
 | Duplicate charges | 178 | **0** |
-| Outcomes reported `unknown` | 0 | 178 |
-| Customers charged | 1000 | 940 |
+| Customers charged | 1000 | 1000 |
+| Outcomes `unknown` during the run | 0 | 178 |
+| Still `unknown` after recovery | not tracked | 0 |
 
-The trade-off is real: SafeRun does not retry refusals under the same step, and reports lost
-responses as `unknown` until Phase 2 can check them. These are simulations with fake tools.
+These are simulations with fake tools. Recovery settles every case here because the fake payment
+provider can be asked what happened. A tool that cannot be asked stays `unknown`. A client that
+sends its own idempotency key to such a provider would also avoid duplicates for that one tool.
 
 Reproduce: `uv run python -m scenarios.run_scenarios`
 
@@ -42,10 +44,11 @@ Open http://127.0.0.1:8000
 2. Save the intent as `pending`. A unique database constraint lets only one request win.
 3. Call the tool.
 4. Save `succeeded`, `failed` (certainly nothing happened) or `unknown` (cannot tell).
+5. A recovery job asks the tool about unfinished actions. Only `failed` ones may run again.
 
 ## Status
 
-Phase 1 of 8 is complete. See the [roadmap](docs/ROADMAP.md). There is no login or rate limit yet,
+Phases 1 and 2 of 8 are complete. See the [roadmap](docs/ROADMAP.md). There is no login or rate limit yet,
 tools are fake, and this is not ready to guard real payments.
 
 ## Documents
@@ -56,7 +59,7 @@ tools are fake, and this is not ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Check Phase 2](docs/PHASE_2_CHECK.md), [Phase 1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |

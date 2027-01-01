@@ -1,5 +1,8 @@
 # Check Phase 1 yourself
 
+> Written for version 0.1.0. Since Phase 2 there are more tests, and a lost response is settled
+> automatically after about 30 seconds. Use [PHASE_2_CHECK.md](PHASE_2_CHECK.md) for the current version.
+
 Open PowerShell in `C:\Users\prash\Desktop\Ai agents`.
 
 ## 1. Install and test

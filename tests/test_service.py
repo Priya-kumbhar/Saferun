@@ -102,9 +102,9 @@ def test_intent_is_saved_before_the_tool_is_called(database_url, world):
     registry = build_registry(world)
     real = registry["payment"]
 
-    def spy(args):
+    def spy(args, key):
         seen.append(service.list_actions()[0].status)
-        return real.run(args)
+        return real.run(args, key)
 
     registry["payment"] = Tool("payment", real.args_model, spy)
     service = ActionService(create_session_factory(database_url), registry)
@@ -129,10 +129,10 @@ def test_duplicate_arriving_while_first_is_still_running_does_not_run(database_u
     registry = build_registry(world)
     real = registry["payment"]
 
-    def slow(args):
+    def slow(args, key):
         started.set()
         release.wait(5)
-        return real.run(args)
+        return real.run(args, key)
 
     registry["payment"] = Tool("payment", real.args_model, slow)
     service = ActionService(create_session_factory(database_url), registry)

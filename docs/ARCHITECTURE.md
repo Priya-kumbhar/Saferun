@@ -20,13 +20,14 @@ models.py   tools.py
 | `service.py` | Idempotency, status transitions |
 | `models.py` | The `actions` table |
 | `db.py` | Engine setup, URL normalisation |
-| `tools.py` | Tool definitions, argument validation, fault injection |
+| `tools.py` | Tool contract (`run`, `lookup`), fake providers, fault injection |
 | `scenarios/run_scenarios.py` | Measurements |
 
 ## One request
 1. Validate tool name and arguments. Invalid requests are not recorded.
 2. Insert a `pending` row and commit.
-3. If the insert violates the unique key, return the stored row (or 409 if the request differs).
+3. If the insert violates the unique key: 409 if the request differs; retry if the stored state
+   is `failed` and attempts remain; otherwise return the stored row.
 4. Otherwise call the tool outside any database transaction.
 5. Commit the outcome.
 
@@ -41,15 +42,31 @@ holding one open during a slow call blocks the database.
 | `request_hash` | SHA-256 of tool and validated arguments |
 | `run_id`, `step_id`, `tool`, `args` | What was asked |
 | `status` | `pending`, `succeeded`, `failed`, `unknown` |
+| `attempts` | How many times the tool was started for this action |
 | `result`, `error` | What came back |
 | `created_at`, `updated_at` | Timestamps |
+
+## States
+```
+            +--> succeeded  (final)
+pending ----+--> failed ----(same request again, attempts < 3)----> pending
+            +--> unknown --(recovery asks the tool)--> succeeded / failed
+```
+
+## Recovery
+A background task in `api.py` calls `ActionService.recover` every few seconds (also available as
+`POST /recover`). Updates are compare-and-set: a row changes only if its status and attempt number
+are still what recovery read, so several servers can run it safely.
+
+The `effects` table is the fake providers' own storage. It is separate from the ledger on purpose:
+SafeRun only reaches it through the tool, as it would a real payment company.
 
 ## Decisions
 - **The database enforces uniqueness**, not Python. It still works with several server processes.
 - **Money is an integer** of the smallest unit, to avoid rounding errors.
 - **Unknown is a first-class state.** Calling it failure invites a duplicate.
-- **Tables are created at start-up.** Migrations arrive in Phase 8; until then, changing a column
-  means recreating the database.
+- **Tables are created at start-up**, and the one column added in Phase 2 is added to old
+  databases. A migration tool arrives in Phase 8.
 
 ## Security (current state)
 Done: input validation and length limits, database access through an ORM (no string-built SQL),

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, String, Text
+from sqlalchemy import JSON, DateTime, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -29,7 +29,20 @@ class Action(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     result: Mapped[dict | None] = mapped_column(JSON, default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)
+    attempts: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+
+
+class Effect(Base):
+    """What the fake payment and email providers did. It stands in for their databases."""
+
+    __tablename__ = "effects"
+    __table_args__ = (UniqueConstraint("tool", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tool: Mapped[str] = mapped_column(String(50))
+    key: Mapped[str | None] = mapped_column(String(100))
+    data: Mapped[dict] = mapped_column(JSON)

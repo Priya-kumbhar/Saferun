@@ -47,12 +47,35 @@ A timeout means "I did not hear back", not "it did not happen".
 4. Remove `unique=True`, run the tests, read the failures, put it back.
 5. Add a third tool, `refund`, test first.
 
-## Interview questions
-**Is this exactly-once?** No. SafeRun does not repeat a call for a recorded key, but after a lost
-response it cannot know the outcome without asking the target system (Phase 2).
+## Phase 2: recovery
+Back to the ice cream. The notebook says "order 7: buying" and your friend fainted before writing
+more. When they wake up they do not buy again. They **ask the shop**: "Do you have order 7?" The
+shop keeps order numbers, so it can answer, and if the same order arrives twice it serves once.
 
-**What if the server dies after charging?** The row stays `pending`, so retries are blocked. Phase 2
-finds stale rows and reconciles them.
+Some shops (like email) keep no order numbers. Then the honest answer stays "I don't know".
+
+| Word | Meaning |
+|---|---|
+| Reconcile | Compare your notes with what really happened |
+| Stale | Unfinished for so long that something is probably wrong |
+| Compare-and-set | "Change this only if it still looks as I last saw it" |
+| Background job | Work the server does on its own, on a timer |
+
+Read `recover`, `_record` and `_claim_retry` in `service.py`, then
+`test_slow_first_call_arriving_after_a_retry_does_not_charge_twice`, the most interesting test:
+recovery decides a payment never happened while it is still on its way. The retry charges, the
+late original arrives with the same key, and the provider returns the first charge.
+
+## Interview questions
+**If the provider supports idempotency keys, why do you need SafeRun?** For that one provider a
+careful client can manage alone. SafeRun adds one record and one rule set across all tools,
+blocks repeats for tools without keys, and recovers after the agent itself has crashed.
+
+**Is this exactly-once?** No. SafeRun does not repeat a call for a recorded key, but after a lost
+response it must ask the target system, and some systems cannot be asked.
+
+**What if the server dies after charging?** The row stays `pending`, which blocks retries until
+recovery asks the provider and marks it `succeeded` or `failed`.
 
 **What if the agent uses a new step id for the same intent?** SafeRun treats it as a new action.
 The agent must keep step ids stable; this is a real limit.

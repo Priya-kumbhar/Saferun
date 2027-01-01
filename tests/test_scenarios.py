@@ -29,4 +29,8 @@ def test_counts_stay_correct_at_the_largest_size(database_url):
 
     assert report["naive"]["charged_customers"] == 1000
     assert report["naive"]["duplicate_charges"] == report["lost_responses"]
-    assert report["saferun"]["charged_customers"] == 1000 - report["refusals"]
+    # Phase 2: refused payments are retried, and lost responses are reconciled.
+    assert report["saferun"]["charged_customers"] == 1000
+    assert report["saferun"]["duplicate_charges"] == 0
+    assert report["saferun"]["unknown"] == report["lost_responses"]
+    assert report["saferun"]["unknown_after_recovery"] == 0

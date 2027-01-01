@@ -95,6 +95,11 @@ def run_fault_scenario(
     sessions = create_session_factory(database_url)
     service = ActionService(sessions, build_registry(safe_world))
     saferun = _measure(safe_world, faults, lambda n: _with_saferun(service, n))
+    while service.recover(older_than=0)["examined"]:
+        pass
+    still_unknown = [a for a in service.list_actions(limit=requests) if a.status == "unknown"]
+    saferun["unknown_after_recovery"] = len(still_unknown)
+    naive["unknown_after_recovery"] = 0  # the naive loop never records anything to check
     sessions.kw["bind"].dispose()  # release the SQLite file so Windows can delete it
 
     return {

@@ -41,7 +41,27 @@ Key = SHA-256 of (`run_id`, `step_id`). The tool name and arguments are stored b
 
 A `unique` constraint on the key means two simultaneous requests cannot both insert.
 
-## Known limits after Phase 1
+## Recovery rules (Phase 2)
+| Situation | What SafeRun does |
+|---|---|
+| `failed` and the same request arrives again | run it again, at most 3 attempts in total |
+| `pending` older than the age limit (a crash) | check with the tool |
+| `unknown` older than the age limit | check with the tool |
+| tool has a record of the key | `succeeded` |
+| tool has no record of the key | `failed`, so a retry is allowed |
+| tool cannot be asked (email) | `unknown`; it is never run again automatically |
+
+A tool may offer `lookup` only if its answer is reliable **and** it ignores a second call with the
+same key. This matters because "no record" can simply mean the first call has not arrived yet.
+
+A confirmed success is never overwritten. Older, slower attempts cannot replace newer states.
+
+## Known limits after Phase 2
+- Unresolvable `unknown` actions need a person (Phase 3).
+- No login or rate limit (Phase 3). The public demo must never receive real data.
+- The recovery job runs only while the server is awake.
+
+## Known limits after Phase 1 (history)
 - A server crash during a call leaves the record `pending` for ever (fixed in Phase 2).
 - `unknown` records are not yet checked against the target system (Phase 2).
 - No login or rate limit (Phase 3). The public demo must never receive real data.

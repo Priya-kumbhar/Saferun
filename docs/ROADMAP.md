@@ -4,8 +4,8 @@ Each phase ends with passing tests and a "check it yourself" guide.
 
 | Phase | Delivers | Skills shown | Done when |
 |---|---|---|---|
-| 1. Safe execution core | Action ledger, idempotency, fake tools, REST API, demo page, scenarios | API design, transactions, testing | A retry does not repeat an action |
-| 2. Recovery | Stuck `pending` detection, reconcile `unknown` with the tool, safe retry | Failure handling, background jobs | Killing the server mid-call causes no duplicate |
+| 1. Safe execution core (done) | Action ledger, idempotency, fake tools, REST API, demo page, scenarios | API design, transactions, testing | A retry does not repeat an action |
+| 2. Recovery (done) | Stuck `pending` detection, reconcile `unknown` with the tool, safe retry | Failure handling, background jobs | Killing the server mid-call causes no duplicate |
 | 3. Policy and approvals | Risk labels, rules, human approval queue, API keys, rate limit | Security, state machines | A risky call waits for a person |
 | 4. Undo (saga) | Compensation actions run in reverse order | Distributed transactions | A half-finished run is undone |
 | 5. MCP proxy | Agents connect to SafeRun as an MCP server | Protocols | A real agent client uses it |
