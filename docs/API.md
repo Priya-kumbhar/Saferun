@@ -7,11 +7,25 @@ Send `X-API-Key: <key>`. In `/docs`, press **Authorize**.
 
 | Role | May call |
 |---|---|
-| `agent` | `POST /actions`, read its own actions, `/demo/faults` |
-| `approver` | read all actions, `approve`, `reject`, `POST /recover`, `/demo/faults` |
+| `agent` | `POST /actions`, read and undo its own actions, `/demo/faults` |
+| `approver` | read all actions, `approve`, `reject`, undo any run, `POST /recover`, `/demo/faults` |
 
 No key needed: `/`, `/health`, `/docs`, and `/demo/world` in demo mode.
 Demo keys (demo mode with no configured keys): `demo-agent-key`, `demo-approver-key`.
+
+## POST /runs/{run_id}/undo
+Reverses the run's finished steps, newest first, and closes the run. No body. Call it again after
+fixing whatever blocked it. An agent key affects only its own actions; 404 if it has none there.
+
+```json
+{"run_id": "r1", "status": "incomplete",
+ "undone": [{"action_id": "...", "step_id": "charge", "tool": "payment"}],
+ "cannot_undo": [{"action_id": "...", "step_id": "mail", "tool": "email"}],
+ "blocked_by": null}
+```
+`status` is `undone` only if nothing is left over. `blocked_by` gives the step and reason where
+the walk stopped. Tools: `payment` (refunded), `reservation` with `item_id` and `quantity`
+(released), `email` (cannot be undone). Fault injection also accepts `refund` and `release`.
 
 ## POST /actions
 ```json

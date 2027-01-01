@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (Phase 4, 2027-01-01)
+- `POST /runs/{run_id}/undo` reverses finished steps newest first; safe to call again.
+- New fake `reservation` tool; payments are undone by refund; email cannot be undone.
+- An undone run is closed: later steps, retries and approvals in it do not run.
+- Recovery also settles interrupted undos; `/recover` replies include `undos`.
+- Actions report `undo_status` and `undo_error`. Older databases upgrade automatically.
+
 ## 0.3.0 (Phase 3, 2027-01-01)
 - **Breaking:** all `/actions`, `/recover` and `/demo/faults` calls need an `X-API-Key` header.
 - Approval policy: amount limit and optional risk levels; `awaiting_approval` and `rejected` states.

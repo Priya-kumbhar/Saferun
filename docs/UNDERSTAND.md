@@ -85,7 +85,32 @@ Read `policy.py`, then `_decide` in `service.py`, then `security.py`.
 **How could this be cheated?** Send ten payments of 500 instead of one of 5000. Each passes. A
 daily total per customer would catch it. Knowing your system's holes is a strength in interviews.
 
+## Phase 4: undo
+You build a tower of blocks and the last one will not fit. You take blocks off from the top, not
+the bottom. SafeRun does the same: if booking a room works, payment works, and the email fails, it
+refunds the payment first and then frees the room.
+
+| Word | Meaning |
+|---|---|
+| Saga | A chain of steps, each with its own "reverse" step |
+| Compensation | The reverse step: refund for charge, release for reservation |
+| Irreversible | Cannot be reversed, like a sent email |
+| Closed run | A run that was undone and accepts nothing new |
+
+Why not one database transaction? The payment company and the mail server are not inside your
+database, so nothing can "roll them back". You have to ask each one to reverse its own work.
+
+**What undo cannot do:** unsend an email, or hide that money moved and came back. That is why
+risky actions need approval *before* they run.
+
+Read `undo_run`, then `_compensate` in `service.py`, then `tests/test_undo.py`.
+
 ## Interview questions
+**Why newest first?** Later steps often depend on earlier ones: you charge for a room you hold.
+
+**What if the refund's reply is lost?** Same problem as a lost payment reply: mark it `unknown`,
+ask the provider, and only then continue.
+
 **Two managers click approve at the same moment?** The update says "change to pending only if
 still awaiting approval". The database lets one win; the other gets 409.
 

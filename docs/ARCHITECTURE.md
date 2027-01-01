@@ -17,7 +17,7 @@ models.py   tools.py
 |---|---|
 | `main.py` | Reads environment variables, creates the app |
 | `api.py` | Routes, request validation, status codes, home page |
-| `service.py` | Idempotency, status transitions, approvals |
+| `service.py` | Idempotency, status transitions, approvals, undo |
 | `policy.py` | Which actions need a person |
 | `security.py` | API keys, roles, rate limit |
 | `models.py` | The `actions` table |
@@ -47,6 +47,10 @@ holding one open during a slow call blocks the database.
 | `attempts` | How many times the tool was started for this action |
 | `client` | Which key name asked |
 | `approval_reason`, `decided_by`, `decision_note` | Why it was held and who decided |
+| `started_seq` | Order in which tools were started |
+| `undo_status`, `undo_result`, `undo_error` | The reversal: `pending`, `done`, `failed` or `unknown` |
+
+Two small tables support undo: `starts` (the ordering counter) and `closed_runs`.
 | `result`, `error` | What came back |
 | `created_at`, `updated_at` | Timestamps |
 

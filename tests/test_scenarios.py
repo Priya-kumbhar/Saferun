@@ -1,4 +1,8 @@
-from scenarios.run_scenarios import run_approval_scenario, run_fault_scenario
+from scenarios.run_scenarios import (
+    run_approval_scenario,
+    run_fault_scenario,
+    run_undo_scenario,
+)
 
 
 def test_safe_run_never_duplicates_while_naive_retry_does(database_url):
@@ -42,3 +46,12 @@ def test_nothing_above_the_limit_runs_without_approval(database_url):
     assert report["held"] > 0
     assert report["ran_without_approval_above_limit"] == 0
     assert report["charges_after_approving_all"] == 100
+
+
+def test_undo_leaves_nothing_behind_in_failed_runs(database_url):
+    report = run_undo_scenario(database_url, requests=100, seed=5)
+
+    assert report["failed_runs"] > 0
+    assert report["left_without_undo"] > 0
+    assert report["left_with_saferun"] == 0
+    assert report["completed_runs_kept"] == 100 - report["failed_runs"]

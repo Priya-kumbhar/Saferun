@@ -69,7 +69,29 @@ A confirmed success is never overwritten. Older, slower attempts cannot replace 
 Approaches for the policy: Open Policy Agent (powerful, another service to run) or plain Python
 rules (**chosen**: two rules do not justify a policy server).
 
-## Known limits after Phase 3
+## Undo rules (Phase 4)
+| Rule | Reason |
+|---|---|
+| Newest started step first | later steps may depend on earlier ones |
+| Stop at an unsettled step or failed undo | keeps that order; call again later |
+| A tool with no undo is reported, not blocking | waiting would never end |
+| Close the run, then read its steps; check closure just before a tool starts | no step slips between |
+| One undo claim per step; the provider ignores repeats | no double refund |
+| Order comes from a database counter | clocks can give two steps the same time |
+| Agents undo only their own actions | run ids are shared names |
+
+Approaches: undo inside the request (**chosen**: simple, the caller sees the result), a background
+workflow queue (survives long undos, much more machinery), or a workflow engine such as Temporal
+(powerful, another service to host).
+
+## Known limits after Phase 4
+- A refund is not time travel: the customer may already have seen the charge.
+- A run stays closed for good. Use a new `run_id`.
+- An undo blocked by an unsettled step must be called again; nothing resumes it automatically.
+- A step settled as `failed` whose request arrives very late needs another undo call.
+- Undo needs no approval, and a failed undo has no attempt limit.
+
+## Known limits after Phase 3 (history)
 - **The amount limit can be bypassed** by splitting one payment into many small ones under new
   step ids. Daily totals per customer would be needed.
 - One limit for all currencies.

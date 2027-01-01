@@ -32,6 +32,13 @@ class PaymentArgs(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
+class ReservationArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str = Field(min_length=1, max_length=100)
+    quantity: int = Field(strict=True, gt=0, le=1000)
+
+
 class EmailArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -48,6 +55,9 @@ class Tool:
     lookup(key): what the provider has for that key, or None. Only give a tool a lookup if the
     provider's answer is reliable AND it ignores a second call with the same key; SafeRun
     relies on both to retry safely. Leave it None otherwise.
+
+    undo(result, key): reverse a finished action. undo_lookup(key): what the provider has for
+    that reversal, or None. The same two promises apply. Leave both None if it cannot be undone.
     """
 
     name: str
@@ -55,6 +65,8 @@ class Tool:
     run: Callable[[BaseModel, str], dict]
     lookup: Callable[[str], dict | None] | None = None
     risk: str = "irreversible"  # assume the worst unless the tool says otherwise
+    undo: Callable[[dict, str], dict] | None = None
+    undo_lookup: Callable[[str], dict | None] | None = None
 
 
 class Store(Protocol):
@@ -173,6 +185,18 @@ class FakeWorld:
         entry = {"charge_id": f"ch_{uuid4().hex[:12]}", **args.model_dump()}
         return self._perform("payment", key, entry)
 
+    def refund(self, result: dict, key: str) -> dict:
+        entry = {"refund_id": f"re_{uuid4().hex[:12]}", "charge_id": result["charge_id"]}
+        return self._perform("refund", key, entry)
+
+    def reserve(self, args: ReservationArgs, key: str | None = None) -> dict:
+        entry = {"reservation_id": f"rs_{uuid4().hex[:12]}", **args.model_dump()}
+        return self._perform("reservation", key, entry)
+
+    def release(self, result: dict, key: str) -> dict:
+        entry = {"release_id": f"rl_{uuid4().hex[:12]}", "reservation_id": result["reservation_id"]}
+        return self._perform("release", key, entry)
+
     def send_email(self, args: EmailArgs, key: str | None = None) -> dict:
         entry = {"message_id": f"msg_{uuid4().hex[:12]}", "to": args.to, "subject": args.subject}
         # Most email services cannot deduplicate or be asked afterwards, so the key is unused.
@@ -187,6 +211,17 @@ def build_registry(world: FakeWorld) -> dict[str, Tool]:
             world.charge,
             lambda key: world.find("payment", key),
             "compensable",  # money can be refunded
+            world.refund,
+            lambda key: world.find("refund", key),
+        ),
+        "reservation": Tool(
+            "reservation",
+            ReservationArgs,
+            world.reserve,
+            lambda key: world.find("reservation", key),
+            "reversible",
+            world.release,
+            lambda key: world.find("release", key),
         ),
         "email": Tool("email", EmailArgs, world.send_email),
     }

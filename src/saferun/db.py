@@ -21,6 +21,10 @@ ADDED_COLUMNS = {
     "approval_reason": "TEXT",
     "decided_by": "VARCHAR(100)",
     "decision_note": "TEXT",
+    "started_seq": "INTEGER",
+    "undo_status": "VARCHAR(20)",
+    "undo_result": "JSON",
+    "undo_error": "TEXT",
 }
 
 

@@ -17,7 +17,7 @@ The tests delete the `actions` and `effects` tables. Never point it at your host
 
 ## Test cases
 
-Result for all 91: passed on SQLite and on PostgreSQL (1 January 2027).
+Result for all 108: passed on SQLite and on PostgreSQL (1 January 2027).
 
 ### Safety rules (`tests/test_service.py`)
 | # | Test (without `test_`) | Given / when | Expected |
@@ -137,6 +137,43 @@ added to count tool calls directly. Lesson: one safety net can hide a hole in an
 | K14 | the_limit_resets_after_a_minute | allowed again |
 
 `tests/test_scenarios.py` also has M4, nothing_above_the_limit_runs_without_approval.
+
+### Undo (`tests/test_undo.py`)
+| # | Test | Expected |
+|---|---|---|
+| U1 | half_finished_run_is_undone_newest_first | refund, then release |
+| U2 | order_follows_when_steps_ran_not_their_names | c, b, a |
+| U3 | what_cannot_be_undone_is_reported_and_the_rest_is_undone | `incomplete` |
+| U4 | undoing_twice_refunds_once | 1 refund |
+| U5 | twenty_simultaneous_undos_call_the_provider_once | 1 call |
+| U6 | a_failed_refund_stops_the_walk_and_can_be_repeated | room still held, then undone |
+| U7 | a_lost_refund_reply_is_settled_by_recovery | 1 refund |
+| U8 | a_crash_during_undo_is_recovered | 1 refund |
+| U9 | an_unknown_payment_blocks_undo_until_it_is_settled | blocked, then undone |
+| U10 | undoing_while_a_step_is_still_running | second call refunds |
+| U11 | nothing_new_runs_in_an_undone_run | `rejected` |
+| U12 | a_failed_step_is_not_retried_after_undo | `rejected` |
+| U13 | undo_cancels_actions_still_waiting_for_approval | cannot be approved |
+| U14 | an_agent_undoes_only_its_own_actions | other agent untouched |
+| U15 | a_run_with_nothing_of_yours_is_not_found | error |
+| U16 | undo_through_the_api | 401, 404, `undone` |
+
+`tests/test_scenarios.py` also has M5, undo_leaves_nothing_behind_in_failed_runs.
+
+Deliberately broken rules, and how many undo tests failed:
+
+| Sabotage | Failed |
+|---|---|
+| Closed run not checked before a tool starts | 2 |
+| Oldest step undone first | 4 |
+| Two undos may claim one step | 2 |
+| Walk continues past a failed undo | 1 |
+| Agent undo touches everyone | 3 |
+
+Undo measurement (seed 42, 1000 runs, 288 failed): 387 charges and reservations left behind
+without undo, 0 with SafeRun. The 30% failure chance is chosen by the scenario, so quote the
+result as a simulation. A resume line: "Reversed all 387 orphaned charges and reservations across
+288 failed runs (1000 simulated) by building saga-style compensation in reverse order."
 
 ## How to design a test scenario
 

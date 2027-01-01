@@ -20,6 +20,7 @@ from saferun.service import (
     IdempotencyConflict,
     InvalidArguments,
     NotAwaitingApproval,
+    RunNotFound,
     UnknownTool,
 )
 from saferun.tools import DatabaseStore, FakeWorld, FaultMode, build_registry
@@ -42,6 +43,11 @@ agent key.</li>
 <h2>Approvals</h2>
 <p>A payment above the limit waits for a person. Send one with <code>amount_minor</code> 90000,
 then approve it with the approver key at <code>POST /actions/{{action_id}}/approve</code>.</p>
+<h2>Undo</h2>
+<p>Send a <code>reservation</code> (<code>item_id</code>, <code>quantity</code>) and a
+<code>payment</code> with the same <code>run_id</code>, then call
+<code>POST /runs/{{run_id}}/undo</code>. The payment is refunded first, then the reservation
+released. <code>/demo/world</code> shows both.</p>
 <h2>Recovery</h2>
 <p>Lost responses are checked with the payment tool automatically after about 30 seconds, or run
 <code>POST /recover</code>. A request that certainly failed runs again when you resend it.</p>
@@ -61,7 +67,7 @@ class ActionRequest(BaseModel):
 
 
 class FaultRequest(BaseModel):
-    tool: str = Field(pattern="^(payment|email)$")
+    tool: str = Field(pattern="^(payment|refund|reservation|release|email)$")
     mode: FaultMode
 
 
@@ -123,7 +129,7 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="SafeRun", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="SafeRun", version="0.4.0", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home() -> str:
@@ -167,6 +173,13 @@ def create_app(
         note = request.note if request else None
         return decide(lambda: service.reject(action_id, caller.name, note))
 
+    @app.post("/runs/{run_id}/undo")
+    def undo_run(run_id: str, caller: Anyone) -> dict:
+        try:
+            return service.undo_run(run_id, client=owner_filter(caller))
+        except RunNotFound as exc:
+            raise HTTPException(404, "run not found") from exc
+
     @app.post("/recover")
     def recover(caller: Approver) -> dict:
         # The age limit comes from server settings, so a caller cannot weaken it.
@@ -198,6 +211,9 @@ def create_app(
             return {
                 "charges_count": world.count("payment"),
                 "emails_count": world.count("email"),
+                "refunds_count": world.count("refund"),
+                "reservations_count": world.count("reservation"),
+                "releases_count": world.count("release"),
                 "latest_charges": world.latest("payment", 10),
             }
 

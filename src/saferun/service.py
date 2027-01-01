@@ -11,7 +11,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from saferun.models import Action
+from saferun.models import Action, ClosedRun, Start
 from saferun.policy import Policy
 from saferun.tools import Tool, ToolError
 
@@ -43,6 +43,13 @@ class NotAwaitingApproval(Exception):
     pass
 
 
+class RunNotFound(Exception):
+    pass
+
+
+UNDONE_NOTE = "the run was undone"
+
+
 @dataclass(frozen=True)
 class Outcome:
     action_id: str
@@ -58,6 +65,12 @@ class Outcome:
     approval_reason: str | None = None
     decided_by: str | None = None
     decision_note: str | None = None
+    undo_status: str | None = None  # None | pending | done | failed | unknown
+    undo_error: str | None = None
+
+
+def _item(row: Action) -> dict:
+    return {"action_id": row.id, "step_id": row.step_id, "tool": row.tool}
 
 
 def _digest(value: object) -> str:
@@ -81,6 +94,8 @@ def _outcome(row: Action, replayed: bool = False) -> Outcome:
         row.approval_reason,
         row.decided_by,
         row.decision_note,
+        row.undo_status,
+        row.undo_error,
     )
 
 
@@ -135,6 +150,8 @@ class ActionService:
             try:
                 session.commit()
                 if reason:
+                    if self._is_closed(session, run_id, client):
+                        return self._refuse(row.id, "awaiting_approval")
                     return _outcome(row)  # a person decides; nothing runs yet
                 action_id, attempt = row.id, 1
             except IntegrityError:
@@ -154,6 +171,18 @@ class ActionService:
         return self._run(tool, args, key, action_id, attempt)
 
     def _run(self, tool: Tool, args, key: str, action_id: str, attempt: int) -> Outcome:
+        # Every path to a tool comes through here, after its intent is committed. So either
+        # we see that the run was undone, or the undo sees this action.
+        with self._sessions() as session:
+            start = Start(action_id=action_id)
+            session.add(start)
+            session.flush()
+            row = session.get(Action, action_id)
+            row.started_seq = start.id
+            closed = self._is_closed(session, row.run_id, row.client)
+            session.commit()
+        if closed:
+            return self._refuse(action_id, "pending")
         try:
             result, status, error = tool.run(args, key), "succeeded", None
         except ToolError as exc:
@@ -163,6 +192,140 @@ class ActionService:
             log.warning("outcome unknown for action %s: %r", action_id, exc)
             result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
         return self._record(action_id, attempt, status, result, error)
+
+    def _is_closed(self, session: Session, run_id: str, client: str | None) -> bool:
+        query = select(ClosedRun.run_id).where(
+            ClosedRun.run_id == run_id, ClosedRun.owner.in_(["", client or ""])
+        )
+        return session.scalars(query).first() is not None
+
+    def _refuse(self, action_id: str, expected: str) -> Outcome:
+        with self._sessions() as session:
+            session.execute(
+                update(Action)
+                .where(Action.id == action_id, Action.status == expected)
+                .values(status="rejected", decision_note=UNDONE_NOTE)
+            )
+            session.commit()
+        return self.get_action(action_id)
+
+    def undo_run(self, run_id: str, client: str | None = None) -> dict:
+        """Reverse a run's finished steps, newest first. Safe to call again.
+
+        With a client, only that client's actions are touched.
+        """
+        scope = [Action.run_id == run_id]
+        if client:
+            scope.append(Action.client == client)
+        with self._sessions() as session:
+            if session.scalars(select(Action.id).where(*scope)).first() is None:
+                raise RunNotFound(run_id)
+            # Close first, then read: a step that starts after this is refused.
+            session.add(ClosedRun(run_id=run_id, owner=client or ""))
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()  # closed by an earlier call
+            session.execute(
+                update(Action)
+                .where(*scope, Action.status == "awaiting_approval")
+                .values(status="rejected", decision_note=UNDONE_NOTE)
+            )
+            session.commit()
+            rows = list(session.scalars(select(Action).where(*scope)))
+        rows.sort(key=lambda row: (row.started_seq or 0, row.created_at), reverse=True)
+
+        undone, cannot_undo, blocked = [], [], None
+        for row in rows:
+            if row.status in ("failed", "rejected"):
+                continue  # certainly did not happen
+            tool = self._registry.get(row.tool)
+            if tool is None or tool.undo is None:
+                cannot_undo.append(_item(row))
+                continue
+            if row.status != "succeeded":
+                blocked = {**_item(row), "reason": f"the step is still {row.status}"}
+                break
+            state = self._compensate(tool, row)
+            if state != "done":
+                # Stop: undoing an older step before a newer one could break things.
+                blocked = {**_item(row), "reason": f"the undo is {state}"}
+                break
+            undone.append(_item(row))
+
+        return {
+            "run_id": run_id,
+            "status": "incomplete" if blocked or cannot_undo else "undone",
+            "undone": undone,
+            "cannot_undo": cannot_undo,
+            "blocked_by": blocked,
+        }
+
+    def _compensate(self, tool: Tool, row: Action) -> str:
+        with self._sessions() as session:
+            claimed = session.execute(
+                update(Action)
+                .where(
+                    Action.id == row.id,
+                    or_(Action.undo_status.is_(None), Action.undo_status == "failed"),
+                )
+                .values(undo_status="pending", undo_error=None)
+            ).rowcount
+            session.commit()
+            if not claimed:
+                return session.get(Action, row.id).undo_status
+        try:
+            result, status, error = tool.undo(row.result, row.idempotency_key), "done", None
+        except ToolError as exc:
+            result, status, error = None, "failed", str(exc)
+        except Exception as exc:
+            log.warning("undo outcome unknown for action %s: %r", row.id, exc)
+            result, status, error = None, "unknown", f"{type(exc).__name__}: {exc}"
+        with self._sessions() as session:
+            session.execute(
+                update(Action)
+                .where(
+                    Action.id == row.id,
+                    or_(Action.undo_status.is_(None), Action.undo_status != "done"),
+                )
+                .values(undo_status=status, undo_result=result, undo_error=error)
+            )
+            session.commit()
+        return status
+
+    def _settle_undos(self, cutoff: datetime) -> int:
+        """Settle undos interrupted by a crash or a lost reply, by asking the provider."""
+        query = (
+            select(Action)
+            .where(Action.updated_at <= cutoff, Action.undo_status.in_(["pending", "unknown"]))
+            .order_by(Action.updated_at)
+            .limit(RECOVERY_BATCH)
+        )
+        with self._sessions() as session:
+            rows = list(session.scalars(query))
+
+        settled = 0
+        for row in rows:
+            tool = self._registry.get(row.tool)
+            if tool is None or tool.undo_lookup is None:
+                continue
+            try:
+                found = tool.undo_lookup(row.idempotency_key)
+            except Exception as exc:
+                log.warning("could not check undo of action %s: %r", row.id, exc)
+                continue
+            with self._sessions() as session:
+                settled += session.execute(
+                    update(Action)
+                    .where(Action.id == row.id, Action.undo_status == row.undo_status)
+                    .values(
+                        undo_status="failed" if found is None else "done",
+                        undo_result=found,
+                        undo_error=None,
+                    )
+                ).rowcount
+                session.commit()
+        return settled
 
     def approve(self, action_id: str, approver: str) -> Outcome:
         """Let a held action run. Only the first decision counts."""
@@ -252,6 +415,7 @@ class ActionService:
             rows = list(session.scalars(query))
 
         report = {"examined": len(rows), "succeeded": 0, "failed": 0, "unknown": 0}
+        report["undos"] = self._settle_undos(cutoff)
         for row in rows:
             status, result, error = self._ask_provider(row)
             with self._sessions() as session:

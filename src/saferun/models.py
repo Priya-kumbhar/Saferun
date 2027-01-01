@@ -34,10 +34,32 @@ class Action(Base):
     approval_reason: Mapped[str | None] = mapped_column(Text, default=None)
     decided_by: Mapped[str | None] = mapped_column(String(100), default=None)
     decision_note: Mapped[str | None] = mapped_column(Text, default=None)
+    started_seq: Mapped[int | None] = mapped_column(default=None)  # order the tool was started
+    undo_status: Mapped[str | None] = mapped_column(String(20), default=None)
+    undo_result: Mapped[dict | None] = mapped_column(JSON, default=None)
+    undo_error: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+
+
+class Start(Base):
+    """One row each time a tool is started. Its id orders steps; clocks are too coarse to."""
+
+    __tablename__ = "starts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action_id: Mapped[str] = mapped_column(String(32))
+
+
+class ClosedRun(Base):
+    """An undone run. Nothing new may start in it."""
+
+    __tablename__ = "closed_runs"
+
+    run_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(100), primary_key=True)  # "" means everyone
 
 
 class Effect(Base):

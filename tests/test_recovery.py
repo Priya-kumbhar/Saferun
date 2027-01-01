@@ -37,7 +37,7 @@ def test_unknown_that_really_happened_becomes_succeeded(service, world):
     outcome = pay(service)
     assert outcome.status == "succeeded"
     assert outcome.result["charge_id"] == world.charges[0]["charge_id"]
-    assert report == {"examined": 1, "succeeded": 1, "failed": 0, "unknown": 0}
+    assert report == {"examined": 1, "succeeded": 1, "failed": 0, "unknown": 0, "undos": 0}
     assert len(world.charges) == 1
 
 

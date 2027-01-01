@@ -24,6 +24,14 @@ sends its own idempotency key to such a provider would also avoid duplicates for
 
 Reproduce: `uv run python -m scenarios.run_scenarios`
 
+**Undo** (1000 simulated runs of reserve, charge, email; 288 failed partway):
+
+| Charges and reservations left behind by failed runs | Without undo | With SafeRun |
+|---|---|---|
+| | 387 | **0** |
+
+Reproduce: `uv run python -m scenarios.run_scenarios --undo`
+
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/).
@@ -47,10 +55,11 @@ Open http://127.0.0.1:8000
 5. A recovery job asks the tool about unfinished actions. Only `failed` ones may run again.
 6. Risky actions (by default, payments above 500.00) wait until a person with an approver key
    decides. The agent's key cannot approve.
+7. A run that fails halfway can be undone: finished steps are reversed, newest first.
 
 ## Status
 
-Phases 1 to 3 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
+Phases 1 to 4 of 8 are complete. See the [roadmap](docs/ROADMAP.md). Tools are fake, and this is not
 ready to guard real payments.
 
 ## Documents
@@ -61,7 +70,7 @@ ready to guard real payments.
 | [Architecture](docs/ARCHITECTURE.md) | Parts, data model, decisions, security |
 | [API](docs/API.md) | Endpoints and status codes |
 | [Testing](docs/TESTING.md) | Every test case, test scenarios and XYZ numbers |
-| [Check Phase 3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
+| [Check Phase 4](docs/PHASE_4_CHECK.md), [3](docs/PHASE_3_CHECK.md), [2](docs/PHASE_2_CHECK.md), [1](docs/PHASE_1_CHECK.md) | Verifying the output yourself |
 | [Deployment](docs/DEPLOYMENT.md) | Free hosting and alternatives |
 | [Design](docs/DESIGN.md) and [Roadmap](docs/ROADMAP.md) | Intent and plan |
 | [Changelog](CHANGELOG.md) | What changed |

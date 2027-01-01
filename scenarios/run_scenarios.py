@@ -140,18 +140,70 @@ def run_approval_scenario(database_url: str, requests: int, seed: int) -> dict:
     return report
 
 
+def run_undo_scenario(database_url: str, requests: int, seed: int) -> dict:
+    """Runs of reserve, charge, email where a step may be refused or lose its reply.
+
+    "left" counts charges and reservations that a failed run leaves behind.
+    """
+    rng = random.Random(seed)
+    world = FakeWorld(keep=None)
+    sessions = create_session_factory(database_url)
+    service = ActionService(sessions, build_registry(world))
+
+    failed_runs, left_without_undo = 0, 0
+    for number in range(requests):
+        run = f"order-{number}"
+        plan = [
+            ("reservation", {"item_id": "item-1", "quantity": 1}),
+            ("payment", _args(number)),
+            ("email", {"to": "a@example.com", "subject": "Done", "body": "Thanks"}),
+        ]
+        broken = rng.randrange(len(plan)) if rng.random() < 0.3 else None
+        for index, (tool, args) in enumerate(plan):
+            if index == broken:
+                world.fail_next(tool, rng.choice(["before_effect", "after_effect"]))
+            if service.execute(run, tool, tool, args).status != "succeeded":
+                failed_runs += 1
+                behind = world.count("payment") + world.count("reservation")
+                behind -= (
+                    world.count("refund") + world.count("release") + 2 * (number - failed_runs + 1)
+                )
+                left_without_undo += behind  # this run's effects, as they stand with no undo
+                service.recover(older_than=0)  # settle a lost reply before undoing
+                service.undo_run(run)
+                break
+
+    kept = requests - failed_runs
+    effects = world.count("payment") + world.count("reservation")
+    reversed_ = world.count("refund") + world.count("release")
+    report = {
+        "runs": requests,
+        "failed_runs": failed_runs,
+        "completed_runs_kept": kept,
+        "left_without_undo": left_without_undo,
+        "left_with_saferun": effects - reversed_ - 2 * kept,
+    }
+    sessions.kw["bind"].dispose()
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--requests", type=int, default=1000)
     parser.add_argument("--lost-rate", type=float, default=0.2)
     parser.add_argument("--refusal-rate", type=float, default=0.05)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--undo", action="store_true", help="measure undo of failed runs")
     parser.add_argument("--approvals", action="store_true", help="measure the approval rule")
     options = parser.parse_args()
     logging.disable(logging.WARNING)
 
     with tempfile.TemporaryDirectory() as folder:
         url = f"sqlite:///{(Path(folder) / 'bench.db').as_posix()}"
+        if options.undo:
+            for name, value in run_undo_scenario(url, options.requests, options.seed).items():
+                print(f"{name:<36}{value:>8}")
+            return
         if options.approvals:
             for name, value in run_approval_scenario(url, options.requests, options.seed).items():
                 print(f"{name:<36}{value:>8}")
