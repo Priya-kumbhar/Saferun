@@ -39,8 +39,9 @@ Use a blank `DATABASE_URL` for this. Against Neon from your computer it is very 
 ([BENCHMARK.md](BENCHMARK.md#2-distance-to-the-database)).
 
 ## 4. Docker
-Docker is not installed on the development computer. After you push to GitHub, open **Actions**:
-the `docker` job builds the image and calls it. It has not run yet.
+Docker is not installed on the development computer, so CI checks it. Open
+[Actions](https://github.com/Priya-kumbhar/Saferun/actions): the `docker` job builds the image and
+calls it. It first passed on 1 January 2027, with the tests on SQLite and PostgreSQL.
 
 ## 5. Live demo
 Follow [DEPLOYMENT.md](DEPLOYMENT.md).
